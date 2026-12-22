@@ -75,6 +75,24 @@ body {
   gap: 1rem;
 }
 
+.top-dashboard-grid {
+  display: grid;
+  grid-template-columns: minmax(300px, 1fr) minmax(460px, 1.75fr);
+  gap: 1rem;
+  align-items: start;
+}
+
+.left-stack {
+  display: grid;
+  gap: 1rem;
+}
+
+@media (max-width: 960px) {
+  .top-dashboard-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 .grid-two {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
@@ -751,13 +769,7 @@ canvas {
 }
 
 .planner-card {
-  grid-column: span 2;
-}
-
-@media (max-width: 960px) {
-  .planner-card {
-    grid-column: span 1;
-  }
+  min-width: 0;
 }
 
 .planner-header {
