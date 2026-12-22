@@ -316,18 +316,19 @@ function renderStatus(data) {
       battery.connected ? battery.workModeLabel : (battery.error || 'Disconnected');
 
     const fill = document.getElementById('batteryMeterFill');
+    const bp = Number(battery.batteryPowerKw);
+    const sp = Number(battery.solarPowerKw);
+    const gp = Number(battery.gridPowerKw);
+    const isSolarOrCharging = (Number.isFinite(sp) && sp > 0.05) || (Number.isFinite(bp) && bp < -0.05);
     if (fill) {
       const socVal = hasSoc ? Math.min(100, Math.max(0, Number(battery.soc))) : 0;
       fill.style.width = `${socVal}%`;
-      fill.className = `battery-meter-fill${socVal < 20 ? ' soc-low' : socVal < 45 ? ' soc-mid' : ''}`;
+      fill.className = `battery-meter-fill${socVal < 20 ? ' soc-low' : socVal < 45 ? ' soc-mid' : ''}${isSolarOrCharging ? ' is-charging' : ''}`;
     }
 
     document.getElementById('powerSolar').textContent = `${battery.solarPowerKw} kW`;
     document.getElementById('powerLoad').textContent = `${battery.homeLoadKw} kW`;
     const batEl = document.getElementById('powerBattery');
-    const bp = Number(battery.batteryPowerKw);
-    const sp = Number(battery.solarPowerKw);
-    const gp = Number(battery.gridPowerKw);
     if (batEl) {
       const tag = Number.isFinite(bp) ? (bp < -0.05 ? ' (Chg)' : bp > 0.05 ? ' (Dis)' : '') : '';
       batEl.textContent = `${battery.batteryPowerKw} kW${tag}`;
@@ -403,6 +404,37 @@ function renderStatus(data) {
     document.getElementById('planAction').textContent = plan.action.replace(/_/g, ' ');
     document.getElementById('planTargetSoc').textContent = `${plan.activeTargetSoc}%`;
 
+    const projFill = document.getElementById('batteryProjFill');
+    const projText = document.getElementById('batteryProjText');
+    const peakForecastSoc = Math.max(
+      Number(plan.projectedSunsetSoc ?? 0),
+      ...(data.forecastCurve || []).map((p) => Number(p.forecastSoc ?? 0))
+    );
+    const curSoc = Number(battery?.soc ?? 0);
+    const capKwh = Number(config?.policy?.batteryCapacityKwh ?? 13.6);
+    const gainPct = Math.max(0, peakForecastSoc - curSoc);
+    const gainKwh = ((gainPct / 100) * capKwh).toFixed(1);
+    if (projFill) {
+      projFill.style.width = `${Math.min(100, Math.max(0, peakForecastSoc))}%`;
+      const isSolarOrCharging = (Number(battery?.solarPowerKw) > 0.05) || (Number(battery?.batteryPowerKw) < -0.05);
+      projFill.className = `battery-proj-fill${isSolarOrCharging ? ' is-charging' : ''}`;
+    }
+    const buyKwh = Number(plan.tentativeBuyKwh ?? 0);
+    const buyCost = Number(plan.tentativeBuyCost ?? 0).toFixed(2);
+    const buyTag =
+      buyKwh > 0
+        ? `· Will Buy (~$${buyCost} / ${buyKwh.toFixed(1)} kWh)`
+        : '· No Need to Buy Power';
+
+    if (projText) {
+      const baseText =
+        gainPct > 0.5
+          ? `Proj. Peak: ${peakForecastSoc.toFixed(0)}% (+${gainPct.toFixed(0)}% / +${gainKwh} kWh)`
+          : `Proj. Sunset: ${plan.projectedSunsetSoc}%`;
+      projText.textContent = `${baseText} ${buyTag}`;
+      projText.style.color = buyKwh > 0 ? 'var(--warn)' : 'var(--good)';
+    }
+
     const buyBadge = document.getElementById('tentativeBuyBadge');
     if (buyBadge) {
       const cost = Number(plan.tentativeBuyCost ?? 0).toFixed(2);
@@ -459,6 +491,25 @@ function renderTouSchedule(schedule, config) {
   bars.className = 'tou-bars view-bars';
 
   const rules = (latestConfig || config)?.policy?.windowRules || {};
+
+  const sunsetGoal = (latestConfig || config)?.policy?.sunsetTargetSoc ?? 80;
+  const subEl = document.getElementById('headerSubtitle');
+  if (subEl) {
+    const activeSummary = (schedule.periods || [])
+      .map((p) => {
+        const key = `${p.start}-${p.end}`;
+        const r = rules[key];
+        if (!r) return null;
+        if (r.mode === 'auto') {
+          const v = latestPlan?.autoMiddayTargetSoc ?? r.targetSoc ?? 55;
+          return `${p.start}–${p.end} (Auto ${v}%)`;
+        }
+        return Number(r.targetSoc) > 0 ? `${p.start}–${p.end} (${r.targetSoc}%)` : null;
+      })
+      .filter(Boolean);
+    activeSummary.push(`Sunset Goal (${sunsetGoal}%)`);
+    subEl.textContent = activeSummary.join(' • ');
+  }
 
   for (const p of schedule.periods || []) {
     const key = `${p.start}-${p.end}`;
