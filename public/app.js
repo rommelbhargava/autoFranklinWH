@@ -4,7 +4,6 @@ let latestForecast = null;
 let latestSchedule = null;
 let selectedDay = null;
 let chartHistoryData = null;
-let touViewStyle = localStorage.getItem('touViewStyle') || 'bars';
 
 const SERIES_META = [
   { key: 'load', label: 'Load (kW)', color: '#38bdf8', axis: 'kw', enabled: true },
@@ -42,9 +41,18 @@ function populateForm(config) {
       el.value = val;
     }
   }
-  const sunsetEl = document.getElementById('sunsetTargetQuick');
+  const sunsetVal = config.policy?.sunsetTargetSoc ?? 80;
+  const sunsetPinLabel = document.getElementById('sunsetPinLabel');
+  const sunsetSlider = document.getElementById('sunsetGoalSlider');
+  const sunsetSliderVal = document.getElementById('sunsetGoalSliderVal');
+  if (sunsetPinLabel) sunsetPinLabel.textContent = `${sunsetVal}%`;
+  if (sunsetSlider) {
+    sunsetSlider.value = String(sunsetVal);
+    sunsetSlider.style.setProperty('--val', `${sunsetVal}%`);
+  }
+  if (sunsetSliderVal) sunsetSliderVal.textContent = `${sunsetVal}%`;
+
   const autoEl = document.getElementById('autoControlQuick');
-  if (sunsetEl) sunsetEl.value = config.policy?.sunsetTargetSoc ?? 80;
   if (autoEl) autoEl.checked = Boolean(config.policy?.autoControlEnabled);
 }
 
@@ -417,7 +425,7 @@ function renderTouSchedule(schedule, config) {
   timeline.innerHTML = '';
   const bars = document.getElementById('touScheduleBars');
   bars.innerHTML = '';
-  bars.className = `tou-bars view-${touViewStyle}`;
+  bars.className = 'tou-bars view-bars';
 
   const rules = (latestConfig || config)?.policy?.windowRules || {};
 
@@ -438,7 +446,8 @@ function renderTouSchedule(schedule, config) {
     seg.className = `tou-seg-${tierClass}`;
     seg.style.width = `${pct}%`;
     seg.style.opacity = hasTarget ? '1' : '0.45';
-    seg.title = `${p.start}-${p.end} ${p.name}: Buy ${fmtRate(p.buyRate)} / Sell ${fmtRate(p.sellRate)}`;
+    seg.textContent = hasTarget ? (isAuto ? `Auto ${effectiveVal}%` : `${effectiveVal}%`) : '';
+    seg.title = `${p.start}-${p.end} ${p.name}: ${hasTarget ? `Target ${effectiveVal}%` : 'Discharge'} · Buy ${fmtRate(p.buyRate)} / Sell ${fmtRate(p.sellRate)} (click to edit)`;
     timeline.appendChild(seg);
 
     const isActive = cp && p.start === cp.start;
@@ -473,96 +482,47 @@ function renderTouSchedule(schedule, config) {
       });
     });
 
-    if (touViewStyle === 'cards') {
-      const card = document.createElement('div');
-      card.className = `tou-mini-card${isActive ? ' tou-active' : ''}`;
+    const row = document.createElement('div');
+    row.className = `tou-row${isActive ? ' tou-active' : ''}`;
 
-      const top = document.createElement('div');
-      top.className = 'tou-mini-card-top';
-      top.innerHTML = `<span><i class="tou-tier-dot ${tierClass}"></i><strong>${p.start}–${p.end}</strong></span>`;
-      top.appendChild(badge);
+    const fill = document.createElement('div');
+    fill.className = 'tou-row-fill';
+    fill.style.width = `${effectiveVal}%`;
 
-      const sub = document.createElement('div');
-      sub.style.cssText = 'display:flex;justify-content:space-between;align-items:center;font-size:0.71rem;color:var(--muted);';
-      sub.innerHTML = `<span>${p.name} · ${fmtRate(p.buyRate)}</span>`;
-      sub.appendChild(modeBtn);
+    const info = document.createElement('div');
+    info.innerHTML = `<div><i class="tou-tier-dot ${tierClass}"></i><strong>${p.start}–${p.end}</strong> · ${p.name}</div><div style="color:var(--muted);font-size:0.71rem;padding-left:12px;">Buy ${fmtRate(p.buyRate)} · Sell ${fmtRate(p.sellRate)}</div>`;
 
-      slider.addEventListener('input', () => {
-        syncSliderVisual(Number(slider.value));
+    const sliderWrap = document.createElement('div');
+    sliderWrap.className = 'tou-slider-wrap';
+    sliderWrap.append(slider, badge);
+
+    slider.addEventListener('input', () => {
+      const v = Number(slider.value);
+      fill.style.width = `${v}%`;
+      syncSliderVisual(v);
+    });
+    slider.addEventListener('change', () => {
+      savePolicyUpdate((cfg) => {
+        cfg.policy.windowRules = cfg.policy.windowRules || {};
+        cfg.policy.windowRules[key] = { mode: 'manual', targetSoc: Number(slider.value) };
       });
-      slider.addEventListener('change', () => {
-        savePolicyUpdate((cfg) => {
-          cfg.policy.windowRules = cfg.policy.windowRules || {};
-          cfg.policy.windowRules[key] = { mode: 'manual', targetSoc: Number(slider.value) };
-        });
-      });
+    });
 
-      card.append(top, slider, sub);
-      bars.appendChild(card);
-    } else if (touViewStyle === 'equalizer') {
-      const col = document.createElement('div');
-      col.className = `tou-eq-col${isActive ? ' tou-active' : ''}`;
-
-      const head = document.createElement('div');
-      head.innerHTML = `<i class="tou-tier-dot ${tierClass}"></i><strong>${p.start.slice(0, 2)}–${p.end.slice(0, 2)}</strong>`;
-
-      const track = document.createElement('div');
-      track.className = 'tou-eq-track';
-      const eqFill = document.createElement('div');
-      eqFill.className = 'tou-eq-fill';
-      eqFill.style.height = `${effectiveVal}%`;
-      track.appendChild(eqFill);
-
-      slider.style.width = '100%';
-      slider.addEventListener('input', () => {
-        const v = Number(slider.value);
-        eqFill.style.height = `${v}%`;
-        syncSliderVisual(v);
-      });
-      slider.addEventListener('change', () => {
-        savePolicyUpdate((cfg) => {
-          cfg.policy.windowRules = cfg.policy.windowRules || {};
-          cfg.policy.windowRules[key] = { mode: 'manual', targetSoc: Number(slider.value) };
-        });
-      });
-
-      col.append(head, track, badge, slider, modeBtn);
-      bars.appendChild(col);
-    } else {
-      const row = document.createElement('div');
-      row.className = `tou-row${isActive ? ' tou-active' : ''}`;
-
-      const fill = document.createElement('div');
-      fill.className = 'tou-row-fill';
-      fill.style.width = `${effectiveVal}%`;
-
-      const info = document.createElement('div');
-      info.innerHTML = `<div><i class="tou-tier-dot ${tierClass}"></i><strong>${p.start}–${p.end}</strong> · ${p.name}</div><div style="color:var(--muted);font-size:0.71rem;padding-left:12px;">Buy ${fmtRate(p.buyRate)} · Sell ${fmtRate(p.sellRate)}</div>`;
-
-      const sliderWrap = document.createElement('div');
-      sliderWrap.className = 'tou-slider-wrap';
-      sliderWrap.append(slider, badge);
-
-      slider.addEventListener('input', () => {
-        const v = Number(slider.value);
-        fill.style.width = `${v}%`;
-        syncSliderVisual(v);
-      });
-      slider.addEventListener('change', () => {
-        savePolicyUpdate((cfg) => {
-          cfg.policy.windowRules = cfg.policy.windowRules || {};
-          cfg.policy.windowRules[key] = { mode: 'manual', targetSoc: Number(slider.value) };
-        });
-      });
-
-      row.append(fill, info, sliderWrap, modeBtn);
-      bars.appendChild(row);
-    }
+    row.append(fill, info, sliderWrap, modeBtn);
+    bars.appendChild(row);
   }
 
   const now = new Date();
   const nowPct = ((now.getHours() * 60 + now.getMinutes()) / 1440) * 100;
   document.getElementById('touNowPin').style.left = `${Math.min(99, Math.max(0, nowPct))}%`;
+
+  const sunsetBtn = document.getElementById('sunsetPinBtn');
+  if (sunsetBtn) {
+    const sunsetStr = latestForecast?.sunsetTime || '17:00';
+    const sunsetPct = (toMins(sunsetStr) / 1440) * 100;
+    sunsetBtn.style.left = `${Math.min(94, Math.max(6, sunsetPct))}%`;
+    sunsetBtn.title = `Sunset at ${sunsetStr} — click to set Sunset Goal`;
+  }
 }
 
 async function refresh() {
@@ -579,10 +539,40 @@ document.getElementById('btnEvaluate').addEventListener('click', async () => {
   await refresh();
 });
 
-document.getElementById('sunsetTargetQuick').addEventListener('change', (e) => {
-  savePolicyUpdate((cfg) => {
-    cfg.policy.sunsetTargetSoc = Number(e.target.value);
+const touTimelineBar = document.getElementById('touTimelineBar');
+const touDropdown = document.getElementById('touDropdown');
+if (touTimelineBar && touDropdown) {
+  touTimelineBar.addEventListener('click', () => {
+    touDropdown.open = !touDropdown.open;
   });
+}
+
+const sunsetPopover = document.getElementById('sunsetPopover');
+const sunsetPinBtn = document.getElementById('sunsetPinBtn');
+const sunsetGoalSlider = document.getElementById('sunsetGoalSlider');
+
+sunsetPinBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  sunsetPopover.hidden = !sunsetPopover.hidden;
+});
+
+sunsetGoalSlider.addEventListener('input', () => {
+  const v = Number(sunsetGoalSlider.value);
+  sunsetGoalSlider.style.setProperty('--val', `${v}%`);
+  document.getElementById('sunsetGoalSliderVal').textContent = `${v}%`;
+  document.getElementById('sunsetPinLabel').textContent = `${v}%`;
+});
+
+sunsetGoalSlider.addEventListener('change', () => {
+  savePolicyUpdate((cfg) => {
+    cfg.policy.sunsetTargetSoc = Number(sunsetGoalSlider.value);
+  });
+});
+
+document.addEventListener('click', (e) => {
+  if (!sunsetPopover.hidden && !sunsetPopover.contains(e.target) && !sunsetPinBtn.contains(e.target)) {
+    sunsetPopover.hidden = true;
+  }
 });
 
 document.getElementById('autoControlQuick').addEventListener('change', (e) => {
@@ -657,19 +647,6 @@ document.addEventListener('keydown', (e) => {
     settingsModal.hidden = true;
     logsModal.hidden = true;
   }
-});
-
-document.querySelectorAll('#touViewSwitcher .seg-btn').forEach((btn) => {
-  if (btn.dataset.view === touViewStyle) btn.classList.add('active');
-  else btn.classList.remove('active');
-  btn.addEventListener('click', () => {
-    touViewStyle = btn.dataset.view;
-    localStorage.setItem('touViewStyle', touViewStyle);
-    document.querySelectorAll('#touViewSwitcher .seg-btn').forEach((b) => {
-      b.classList.toggle('active', b.dataset.view === touViewStyle);
-    });
-    if (latestSchedule) renderTouSchedule(latestSchedule, latestConfig);
-  });
 });
 
 window.addEventListener('resize', () => {

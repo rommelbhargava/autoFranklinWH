@@ -91,9 +91,6 @@
           </div>
           <div class="planner-quick-controls">
             <span id="tentativeBuyBadge" class="badge badge-buy" title="Estimated grid purchase for the rest of today">Est. Buy: ~$0.00 (0.0 kWh)</span>
-            <label class="inline-field">Sunset Goal (%)
-              <input type="number" min="5" max="100" id="sunsetTargetQuick" style="width:68px;" />
-            </label>
             <label class="checkbox-label">
               <input type="checkbox" id="autoControlQuick" /> Live Auto-Control
             </label>
@@ -108,19 +105,31 @@
         <div class="tou-bar-wrap">
           <div id="touTimelineBar" class="tou-timeline-bar"></div>
           <div id="touNowPin" class="tou-now-pin" title="Current Time"></div>
+          <button type="button" id="sunsetPinBtn" class="sunset-pin-btn" title="Click to set Sunset Goal">
+            <span class="sunset-icon-dot">
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 18a5 5 0 0 0-10 0"/><line x1="12" y1="9" x2="12" y2="2"/><line x1="4.22" y1="10.22" x2="5.64" y2="11.64"/><line x1="1" y1="18" x2="3" y2="18"/><line x1="21" y1="18" x2="23" y2="18"/><line x1="18.36" y1="11.64" x2="19.78" y2="10.22"/><line x1="23" y1="22" x2="1" y2="22"/><polyline points="16 5 12 9 8 5"/></svg>
+            </span>
+            <span class="sunset-bat-badge">
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="#30d158" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="16" height="10" rx="2" ry="2"/><line x1="22" y1="11" x2="22" y2="13"/><rect x="4.5" y="9.5" width="10" height="5" rx="1" fill="#30d158" stroke="none"/></svg>
+              <span id="sunsetPinLabel">80%</span>
+            </span>
+          </button>
+        </div>
+        <div id="sunsetPopover" class="sunset-popover" hidden>
+          <span style="font-size:0.78rem;color:var(--muted);white-space:nowrap;">Sunset Goal</span>
+          <input type="range" min="5" max="100" step="5" id="sunsetGoalSlider" class="apple-slider tier-super" style="flex:1;" />
+          <strong id="sunsetGoalSliderVal" style="min-width:38px;text-align:right;font-variant-numeric:tabular-nums;">80%</strong>
         </div>
         <div class="tou-ticks">
           <span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span>
         </div>
-        <div class="tou-style-bar">
-          <span class="subtitle">0% = Discharge &bull; &gt;0% = Target by window end</span>
-          <div id="touViewSwitcher" class="segmented-control" role="group" aria-label="Schedule View Style">
-            <button type="button" data-view="bars" class="seg-btn active">Bars</button>
-            <button type="button" data-view="cards" class="seg-btn">Cards</button>
-            <button type="button" data-view="equalizer" class="seg-btn">Equalizer</button>
-          </div>
-        </div>
-        <div id="touScheduleBars" class="tou-bars"></div>
+        <details id="touDropdown" class="tou-dropdown">
+          <summary class="tou-dropdown-summary">
+            <span>Schedule &amp; Window Targets</span>
+            <span class="subtitle">Click bar above or here &bull; 0% = Discharge</span>
+          </summary>
+          <div id="touScheduleBars" class="tou-bars" style="margin-top:0.6rem;"></div>
+        </details>
       </article>
     </section>
 

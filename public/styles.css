@@ -463,14 +463,28 @@ canvas {
 .tou-bar-wrap {
   position: relative;
   margin-top: 0.85rem;
+  padding-bottom: 24px;
 }
 
 .tou-timeline-bar {
   display: flex;
-  height: 16px;
+  height: 22px;
   border-radius: 999px;
   overflow: hidden;
   border: 1px solid var(--border);
+  cursor: pointer;
+}
+
+.tou-timeline-bar > div {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.66rem;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.95);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
+  overflow: hidden;
+  white-space: nowrap;
 }
 
 .tou-seg-super {
@@ -488,11 +502,107 @@ canvas {
 .tou-now-pin {
   position: absolute;
   top: -3px;
-  bottom: -3px;
+  height: 22px;
   width: 3px;
   background: #ffffff;
   border-radius: 2px;
   box-shadow: 0 0 6px rgba(0, 0, 0, 0.9);
+}
+
+.sunset-pin-btn {
+  position: absolute;
+  top: -4px;
+  transform: translateX(-50%);
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.22rem;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  z-index: 3;
+}
+
+.sunset-icon-dot {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(19, 25, 36, 0.96);
+  border: 1.5px solid rgba(255, 159, 10, 0.8);
+  color: #ffd60a;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
+}
+
+.sunset-bat-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.22rem;
+  padding: 0.1rem 0.38rem;
+  border-radius: 999px;
+  background: rgba(19, 25, 36, 0.92);
+  border: 1px solid rgba(48, 209, 88, 0.4);
+  color: #30d158;
+  font-size: 0.7rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.sunset-pin-btn:hover .sunset-icon-dot {
+  border-color: #ffd60a;
+}
+
+.tou-dropdown {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.2);
+  padding: 0.5rem 0.7rem;
+}
+
+.tou-dropdown-summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  cursor: pointer;
+  list-style: none;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.tou-dropdown-summary::-webkit-details-marker {
+  display: none;
+}
+
+.tou-dropdown-summary::after {
+  content: '▾';
+  color: var(--muted);
+  font-size: 0.85rem;
+  transition: transform 0.15s ease;
+}
+
+.tou-dropdown[open] .tou-dropdown-summary::after {
+  transform: rotate(180deg);
+}
+
+.sunset-popover[hidden] {
+  display: none;
+}
+
+.sunset-popover {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0.45rem 0 0.55rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 10px;
+  background: var(--surface-2);
+  border: 1px solid rgba(255, 159, 10, 0.35);
 }
 
 .tou-ticks {
@@ -507,41 +617,6 @@ canvas {
 .tou-bars {
   display: grid;
   gap: 0.32rem;
-}
-
-.tou-style-bar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 0.75rem;
-  flex-wrap: wrap;
-  margin-bottom: 0.6rem;
-}
-
-.segmented-control {
-  display: inline-flex;
-  padding: 3px;
-  border-radius: 10px;
-  background: rgba(0, 0, 0, 0.35);
-  border: 1px solid var(--border);
-}
-
-.seg-btn {
-  border: none;
-  background: transparent;
-  color: var(--muted);
-  font-size: 0.74rem;
-  font-weight: 600;
-  padding: 0.28rem 0.65rem;
-  border-radius: 7px;
-  cursor: pointer;
-  transition: all 0.15s ease;
-}
-
-.seg-btn.active {
-  background: rgba(255, 255, 255, 0.14);
-  color: var(--text);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
 }
 
 /* Custom sleek rounded-rect range slider with vertical drag handle */
@@ -687,85 +762,6 @@ canvas {
   background: rgba(255, 255, 255, 0.06);
   color: var(--muted);
   font-weight: 500;
-}
-
-/* View 2: Compact 3-column Cards */
-.tou-bars.view-cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
-  gap: 0.55rem;
-}
-
-.tou-mini-card {
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 0.65rem 0.75rem;
-  display: grid;
-  gap: 0.45rem;
-  font-variant-numeric: tabular-nums;
-}
-
-.tou-mini-card.tou-active {
-  border-color: rgba(10, 132, 255, 0.55);
-  background: rgba(10, 132, 255, 0.08);
-}
-
-.tou-mini-card-top {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  font-size: 0.76rem;
-}
-
-/* View 3: 24h Equalizer Columns */
-.tou-bars.view-equalizer {
-  display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 0.45rem;
-}
-
-@media (max-width: 720px) {
-  .tou-bars.view-equalizer {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
-
-.tou-eq-col {
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 0.55rem 0.45rem;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.4rem;
-  font-size: 0.72rem;
-  font-variant-numeric: tabular-nums;
-}
-
-.tou-eq-col.tou-active {
-  border-color: rgba(10, 132, 255, 0.6);
-  background: rgba(10, 132, 255, 0.08);
-}
-
-.tou-eq-track {
-  position: relative;
-  width: 28px;
-  height: 82px;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.06);
-  overflow: hidden;
-  border: 1px solid var(--border);
-}
-
-.tou-eq-fill {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: linear-gradient(180deg, #38bdf8, #30d158);
-  transition: height 0.2s ease;
 }
 
 .planner-card {
