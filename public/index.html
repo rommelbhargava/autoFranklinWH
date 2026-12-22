@@ -14,7 +14,8 @@
     </div>
     <div class="topbar-actions">
       <span id="modeBadge" class="badge badge-demo">Loading...</span>
-      <button id="btnEvaluate" class="btn btn-primary">Evaluate Now</button>
+      <button id="btnTheme" class="btn btn-secondary" title="Toggle Light/Dark Mode">&#x1F319; Dark</button>
+      <button id="btnEvaluate" class="btn btn-primary">Sync Now</button>
       <button id="btnLogs" class="btn btn-secondary">Logs</button>
       <button id="btnSettings" class="btn btn-secondary">Settings</button>
     </div>
@@ -62,7 +63,7 @@
       </article>
 
       <article class="card weather-card" id="weatherCard">
-        <div class="weather-hero">
+        <div class="weather-hero" id="weatherToggleBtn" role="button" tabindex="0" title="Click to expand/collapse weather details">
           <div>
             <h2>Weather &amp; Solar</h2>
             <div class="weather-temp-row">
@@ -71,15 +72,20 @@
             </div>
             <div class="weather-hi-lo" id="weatherHiLo">H:--° · L:--°</div>
           </div>
-          <div id="weatherHeroIcon" class="weather-hero-icon"></div>
+          <div style="display:flex;align-items:center;gap:0.45rem;">
+            <div id="weatherHeroIcon" class="weather-hero-icon"></div>
+            <span id="weatherChevron" class="weather-chevron">&#x25BE;</span>
+          </div>
         </div>
 
-        <div id="weatherHourlyStrip" class="weather-strip"></div>
+        <div id="weatherDetails" class="weather-details">
+          <div id="weatherHourlyStrip" class="weather-strip"></div>
 
-        <div class="meta-row"><span>Sunset Proj / Goal:</span><strong><span id="projectedSunsetSoc">--%</span> / <span id="sunsetGoal">--%</span></strong></div>
-        <div class="meta-row"><span>Remaining Solar:</span><strong id="remainingSolar">-- kWh</strong></div>
-        <div class="meta-row"><span>Today Total / Sunset:</span><strong id="todaySunset">--</strong></div>
-        <div class="meta-row"><span>Cloud Cover:</span><strong id="cloudCover">--%</strong></div>
+          <div class="meta-row"><span>Sunset Proj / Goal:</span><strong><span id="projectedSunsetSoc">--%</span> / <span id="sunsetGoal">--%</span></strong></div>
+          <div class="meta-row"><span>Remaining Solar:</span><strong id="remainingSolar">-- kWh</strong></div>
+          <div class="meta-row"><span>Today Total / Sunset:</span><strong id="todaySunset">--</strong></div>
+          <div class="meta-row"><span>Cloud Cover:</span><strong id="cloudCover">--%</strong></div>
+        </div>
       </article>
       </div>
 
@@ -91,6 +97,7 @@
           </div>
           <div class="planner-quick-controls">
             <span id="tentativeBuyBadge" class="badge badge-buy" title="Estimated grid purchase for the rest of today">Est. Buy: ~$0.00 (0.0 kWh)</span>
+            <button id="btnLock" type="button" class="btn btn-warn" title="Lock/Unlock sliders and controls">&#x1F512; Locked</button>
             <label class="checkbox-label">
               <input type="checkbox" id="autoControlQuick" /> Live Auto-Control
             </label>
@@ -105,6 +112,11 @@
         <div class="tou-bar-wrap">
           <div id="touTimelineBar" class="tou-timeline-bar"></div>
           <div id="touNowPin" class="tou-now-pin" title="Current Time"></div>
+          <div id="sunrisePin" class="sunrise-pin" title="Sunrise">
+            <span class="sunrise-icon-dot">
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 18a5 5 0 0 0-10 0"/><line x1="12" y1="2" x2="12" y2="9"/><line x1="4.22" y1="10.22" x2="5.64" y2="11.64"/><line x1="1" y1="18" x2="3" y2="18"/><line x1="21" y1="18" x2="23" y2="18"/><line x1="18.36" y1="11.64" x2="19.78" y2="10.22"/><line x1="23" y1="22" x2="1" y2="22"/><polyline points="8 6 12 2 16 6"/></svg>
+            </span>
+          </div>
           <button type="button" id="sunsetPinBtn" class="sunset-pin-btn" title="Click to set Sunset Goal">
             <span class="sunset-icon-dot">
               <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 18a5 5 0 0 0-10 0"/><line x1="12" y1="9" x2="12" y2="2"/><line x1="4.22" y1="10.22" x2="5.64" y2="11.64"/><line x1="1" y1="18" x2="3" y2="18"/><line x1="21" y1="18" x2="23" y2="18"/><line x1="18.36" y1="11.64" x2="19.78" y2="10.22"/><line x1="23" y1="22" x2="1" y2="22"/><polyline points="16 5 12 9 8 5"/></svg>

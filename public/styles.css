@@ -14,6 +14,70 @@
   --radius: 16px;
 }
 
+body.theme-light {
+  --bg: #f2f2f7;
+  --surface: #ffffff;
+  --surface-2: #f5f6fa;
+  --border: rgba(0, 0, 0, 0.08);
+  --border-strong: rgba(0, 0, 0, 0.16);
+  --text: #111827;
+  --muted: #64748b;
+  --accent: #007aff;
+  --cyan: #0284c7;
+  --good: #28a745;
+  --warn: #d97706;
+  --danger: #dc2626;
+  background: var(--bg);
+}
+
+body.theme-light .topbar {
+  background: rgba(255, 255, 255, 0.85);
+}
+
+body.theme-light .card {
+  box-shadow: 0 4px 18px rgba(15, 23, 42, 0.06);
+}
+
+body.theme-light .battery-card {
+  background: linear-gradient(160deg, #ffffff 0%, #f1f5f9 75%);
+}
+
+body.theme-light .power-tile,
+body.theme-light .flow-status-pill,
+body.theme-light .tou-dropdown {
+  background: #f1f5f9;
+  border-color: rgba(0, 0, 0, 0.08);
+}
+
+body.theme-light .weather-card {
+  color: #ffffff;
+}
+
+body.theme-light .weather-card h2,
+body.theme-light .weather-card .meta-row span,
+body.theme-light .weather-card .weather-hi-lo {
+  color: rgba(255, 255, 255, 0.8);
+}
+
+body.theme-light .weather-card .big-stat,
+body.theme-light .weather-card strong {
+  color: #ffffff;
+}
+
+body.theme-light .btn-secondary {
+  background: rgba(0, 0, 0, 0.06);
+}
+
+body.theme-light .apple-slider {
+  background: linear-gradient(
+    90deg,
+    var(--tier-color, var(--accent)) 0%,
+    var(--tier-color, var(--accent)) var(--val, 0%),
+    rgba(0, 0, 0, 0.08) var(--val, 0%),
+    rgba(0, 0, 0, 0.08) 100%
+  );
+}
+
 * {
   box-sizing: border-box;
 }
@@ -159,6 +223,23 @@ body {
   background: rgba(48, 209, 88, 0.16);
   color: var(--good);
   border: 1px solid rgba(48, 209, 88, 0.28);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.live-blink-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--good);
+  box-shadow: 0 0 6px var(--good);
+  animation: live-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes live-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.25; transform: scale(0.8); }
 }
 
 .badge-buy {
@@ -509,6 +590,27 @@ canvas {
   box-shadow: 0 0 6px rgba(0, 0, 0, 0.9);
 }
 
+.sunrise-pin {
+  position: absolute;
+  top: -1px;
+  transform: translateX(-50%);
+  z-index: 3;
+  pointer-events: none;
+}
+
+.sunrise-icon-dot {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(19, 25, 36, 0.96);
+  border: 1.5px solid rgba(56, 189, 248, 0.85);
+  color: #ffd60a;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
+}
+
 .sunset-pin-btn {
   position: absolute;
   top: -4px;
@@ -675,6 +777,16 @@ canvas {
   background: #ffffff;
   box-shadow: 0 1px 6px rgba(0, 0, 0, 0.65);
   border: none;
+}
+
+.apple-slider:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 /* View 1: Sleek Fill Bars */
@@ -871,6 +983,21 @@ canvas {
   justify-content: space-between;
   align-items: flex-start;
   gap: 0.75rem;
+  cursor: pointer;
+}
+
+.weather-chevron {
+  font-size: 0.9rem;
+  color: rgba(255, 255, 255, 0.7);
+  transition: transform 0.15s ease;
+}
+
+.weather-card.is-collapsed .weather-chevron {
+  transform: rotate(-90deg);
+}
+
+.weather-details[hidden] {
+  display: none;
 }
 
 .weather-temp-row {

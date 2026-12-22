@@ -4,6 +4,9 @@ let latestForecast = null;
 let latestSchedule = null;
 let selectedDay = null;
 let chartHistoryData = null;
+let controlsLocked = localStorage.getItem('controlsLocked') !== 'false';
+let uiTheme = localStorage.getItem('uiTheme') || 'dark';
+let weatherCollapsed = localStorage.getItem('weatherCollapsed') === 'true';
 
 const SERIES_META = [
   { key: 'load', label: 'Load (kW)', color: '#38bdf8', axis: 'kw', enabled: true },
@@ -27,6 +30,30 @@ function setNested(obj, dottedPath, value) {
 
 function getNested(obj, dottedPath) {
   return dottedPath.split('.').reduce((acc, part) => (acc ? acc[part] : undefined), obj);
+}
+
+function applyTheme() {
+  const isLight = uiTheme === 'light';
+  document.body.classList.toggle('theme-light', isLight);
+  const btn = document.getElementById('btnTheme');
+  if (btn) {
+    btn.textContent = isLight ? '☀️ Light' : '🌙 Dark';
+  }
+}
+
+function applyLockState() {
+  const btn = document.getElementById('btnLock');
+  if (btn) {
+    btn.textContent = controlsLocked ? '🔒 Locked' : '🔓 Unlocked';
+    btn.className = `btn ${controlsLocked ? 'btn-warn' : 'btn-secondary'}`;
+  }
+  const sunsetSlider = document.getElementById('sunsetGoalSlider');
+  const autoCtrl = document.getElementById('autoControlQuick');
+  if (sunsetSlider) sunsetSlider.disabled = controlsLocked;
+  if (autoCtrl) autoCtrl.disabled = controlsLocked;
+  document.querySelectorAll('#touScheduleBars input, #touScheduleBars button').forEach((el) => {
+    el.disabled = controlsLocked;
+  });
 }
 
 function populateForm(config) {
@@ -275,7 +302,11 @@ function renderStatus(data) {
 
   const badge = document.getElementById('modeBadge');
   const isLive = config.franklinwh.mode === 'cloud' && config.policy.autoControlEnabled;
-  badge.textContent = isLive ? 'LIVE AUTO-CONTROL' : `${config.franklinwh.mode.toUpperCase()} • DRY-RUN`;
+  if (isLive) {
+    badge.innerHTML = '<i class="live-blink-dot"></i>LIVE';
+  } else {
+    badge.textContent = config.franklinwh.mode === 'demo' ? 'DEMO • DRY-RUN' : 'DRY-RUN';
+  }
   badge.className = `badge ${isLive ? 'badge-live' : 'badge-demo'}`;
 
   if (battery) {
@@ -352,7 +383,7 @@ function renderStatus(data) {
       document.getElementById('weatherCondition').textContent = w.condition || '--';
       document.getElementById('weatherHiLo').textContent = `H:${w.highF ?? '--'}° · L:${w.lowF ?? '--'}° · ↑${forecast.sunriseTime} ↓${forecast.sunsetTime}`;
       document.getElementById('weatherHeroIcon').innerHTML = getWeatherSvg(w.icon);
-      wCard.className = `card weather-card ${!w.isDay ? 'sky-night' : (w.cloudPct > 60 ? 'sky-cloudy' : 'sky-day-clear')}`;
+      wCard.className = `card weather-card ${!w.isDay ? 'sky-night' : (w.cloudPct > 60 ? 'sky-cloudy' : 'sky-day-clear')}${weatherCollapsed ? ' is-collapsed' : ''}`;
 
       const strip = document.getElementById('weatherHourlyStrip');
       strip.innerHTML = '';
@@ -516,6 +547,14 @@ function renderTouSchedule(schedule, config) {
   const nowPct = ((now.getHours() * 60 + now.getMinutes()) / 1440) * 100;
   document.getElementById('touNowPin').style.left = `${Math.min(99, Math.max(0, nowPct))}%`;
 
+  const sunrisePin = document.getElementById('sunrisePin');
+  if (sunrisePin) {
+    const sunriseStr = latestForecast?.sunriseTime || '06:45';
+    const sunrisePct = (toMins(sunriseStr) / 1440) * 100;
+    sunrisePin.style.left = `${Math.min(94, Math.max(6, sunrisePct))}%`;
+    sunrisePin.title = `Sunrise at ${sunriseStr}`;
+  }
+
   const sunsetBtn = document.getElementById('sunsetPinBtn');
   if (sunsetBtn) {
     const sunsetStr = latestForecast?.sunsetTime || '17:00';
@@ -523,6 +562,7 @@ function renderTouSchedule(schedule, config) {
     sunsetBtn.style.left = `${Math.min(94, Math.max(6, sunsetPct))}%`;
     sunsetBtn.title = `Sunset at ${sunsetStr} — click to set Sunset Goal`;
   }
+  applyLockState();
 }
 
 async function refresh() {
@@ -653,6 +693,34 @@ window.addEventListener('resize', () => {
   drawUnifiedChart();
 });
 
+document.getElementById('btnLock').addEventListener('click', () => {
+  controlsLocked = !controlsLocked;
+  localStorage.setItem('controlsLocked', String(controlsLocked));
+  applyLockState();
+});
+
+applyLockState();
+document.getElementById('btnTheme').addEventListener('click', () => {
+  uiTheme = uiTheme === 'light' ? 'dark' : 'light';
+  localStorage.setItem('uiTheme', uiTheme);
+  applyTheme();
+});
+
+function applyWeatherCollapse() {
+  const details = document.getElementById('weatherDetails');
+  const card = document.getElementById('weatherCard');
+  if (details) details.hidden = weatherCollapsed;
+  if (card) card.classList.toggle('is-collapsed', weatherCollapsed);
+}
+
+document.getElementById('weatherToggleBtn').addEventListener('click', () => {
+  weatherCollapsed = !weatherCollapsed;
+  localStorage.setItem('weatherCollapsed', String(weatherCollapsed));
+  applyWeatherCollapse();
+});
+
+applyWeatherCollapse();
+applyTheme();
 renderChartToggles();
 refresh();
 setInterval(refresh, 15000);
