@@ -33,8 +33,12 @@ export const DEFAULT_CONFIG = {
     sunsetTargetSoc: 80,
     checkIntervalMinutes: 10,
     windowRules: {
-      '00:00-06:00': { enabled: true, mode: 'manual', targetSoc: 20, label: 'Morning Work' },
-      '10:00-14:00': { enabled: true, mode: 'auto', targetSoc: 55, label: 'Midday Top-Up' }
+      '00:00-06:00': { mode: 'manual', targetSoc: 20 },
+      '06:00-10:00': { mode: 'manual', targetSoc: 0 },
+      '10:00-14:00': { mode: 'auto', targetSoc: 55 },
+      '14:00-16:00': { mode: 'manual', targetSoc: 0 },
+      '16:00-21:00': { mode: 'manual', targetSoc: 0 },
+      '21:00-24:00': { mode: 'manual', targetSoc: 0 }
     }
   }
 };

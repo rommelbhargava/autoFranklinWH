@@ -80,13 +80,23 @@ export async function runEvaluationCycle(trigger = 'scheduler') {
       plannerOwnsCharge: state.plannerOwnsCharge,
       now
     });
+    const forecastCurve = buildForecastedChargingCurve({ battery, forecast, schedule, plan, config, now });
+    const tentativeBuyKwh = Number(
+      forecastCurve.reduce((sum, p) => sum + Number(p.suggestedGridKw || 0), 0).toFixed(2)
+    );
+    const tentativeBuyCost = Number(
+      forecastCurve.reduce((sum, p) => sum + Number(p.suggestedGridKw || 0) * Number(p.buyRate ?? 0.121), 0).toFixed(2)
+    );
+    plan.tentativeBuyKwh = tentativeBuyKwh;
+    plan.tentativeBuyCost = tentativeBuyCost;
+
     state.battery = battery;
     state.schedule = schedule;
     state.forecast = forecast;
     state.plan = plan;
     state.todayHistory = todayHistory;
     state.yesterdayHistory = yesterdayHistory;
-    state.forecastCurve = buildForecastedChargingCurve({ battery, forecast, schedule, plan, config, now });
+    state.forecastCurve = forecastCurve;
 
     if (plan.modeChangeNeeded) {
       const modeTargetSoc =

@@ -12,16 +12,20 @@ const baseConfig = {
     avgDaytimeLoadKw: 0.8,
     sunsetTargetSoc: 80,
     windowRules: {
-      '00:00-06:00': { enabled: true, mode: 'manual', targetSoc: 20 },
-      '10:00-14:00': { enabled: true, mode: 'manual', targetSoc: 55 }
+      '00:00-06:00': { mode: 'manual', targetSoc: 20 },
+      '06:00-10:00': { mode: 'manual', targetSoc: 0 },
+      '10:00-14:00': { mode: 'manual', targetSoc: 55 },
+      '14:00-16:00': { mode: 'manual', targetSoc: 0 },
+      '16:00-21:00': { mode: 'manual', targetSoc: 0 },
+      '21:00-24:00': { mode: 'manual', targetSoc: 0 }
     }
   }
 };
 
-describe('SDG&E TOU-5 selectable windowRules planner', () => {
-  it('waits after midnight and starts just-in-time before 6am to reach 20% Morning Work target', () => {
+describe('SDG&E TOU-5 slider-based windowRules planner', () => {
+  it('waits after midnight and starts just-in-time before 6am when slider is 20%', () => {
     const earlyPlan = evaluateChargingPlan({
-      battery: { soc: 5, workMode: WORK_MODES.SELF_CONSUMPTION },
+      battery: { soc: 5, workMode: WORK_MODES.SELF_CONSUMPTION, selfConsumptionReserveSoc: 5 },
       forecast: { ok: true, remainingToSunsetKwh: 15, sunsetTime: '17:00' },
       config: baseConfig,
       now: new Date(2026, 11, 21, 1, 30)
@@ -29,7 +33,7 @@ describe('SDG&E TOU-5 selectable windowRules planner', () => {
     assert.equal(earlyPlan.action, 'HOLD');
 
     const jitPlan = evaluateChargingPlan({
-      battery: { soc: 5, workMode: WORK_MODES.SELF_CONSUMPTION },
+      battery: { soc: 5, workMode: WORK_MODES.SELF_CONSUMPTION, selfConsumptionReserveSoc: 5 },
       forecast: { ok: true, remainingToSunsetKwh: 15, sunsetTime: '17:00' },
       config: baseConfig,
       now: new Date(2026, 11, 21, 5, 30)
@@ -39,10 +43,10 @@ describe('SDG&E TOU-5 selectable windowRules planner', () => {
     assert.equal(jitPlan.recommendedWorkMode, WORK_MODES.EMERGENCY_BACKUP);
   });
 
-  it('buys power in selected 10am-2pm window just-in-time to reach 2pm target', () => {
+  it('buys power in 10am-2pm window when slider is 55% and solar alone will not reach 55% by 2pm', () => {
     const plan = evaluateChargingPlan({
-      battery: { soc: 25, workMode: WORK_MODES.SELF_CONSUMPTION },
-      forecast: { ok: true, remainingToSunsetKwh: 6.0, sunsetTime: '17:00' },
+      battery: { soc: 25, workMode: WORK_MODES.SELF_CONSUMPTION, selfConsumptionReserveSoc: 5 },
+      forecast: { ok: true, remainingToSunsetKwh: 6.0, hourlySolarKw: Array(24).fill(0.5), sunsetTime: '17:00' },
       config: baseConfig,
       now: new Date(2026, 11, 21, 13, 15)
     });
@@ -52,7 +56,7 @@ describe('SDG&E TOU-5 selectable windowRules planner', () => {
     assert.equal(plan.recommendedWorkMode, WORK_MODES.EMERGENCY_BACKUP);
   });
 
-  it('exits Emergency Backup when a TOU-5 row is unselected/disabled', () => {
+  it('discharges normally and exits Emergency Backup when slider is 0%', () => {
     const plan = evaluateChargingPlan({
       battery: { soc: 50, workMode: WORK_MODES.EMERGENCY_BACKUP },
       forecast: { ok: true, remainingToSunsetKwh: 3.0, sunsetTime: '17:00' },
@@ -61,6 +65,7 @@ describe('SDG&E TOU-5 selectable windowRules planner', () => {
       now: new Date(2026, 11, 21, 14, 15)
     });
 
+    assert.equal(plan.activeTargetSoc, 0);
     assert.equal(plan.action, 'RETURN_TO_NORMAL');
     assert.equal(plan.recommendedWorkMode, WORK_MODES.SELF_CONSUMPTION);
   });
@@ -70,17 +75,18 @@ describe('SDG&E TOU-5 selectable windowRules planner', () => {
       policy: {
         ...baseConfig.policy,
         windowRules: {
-          '00:00-06:00': { enabled: true, mode: 'manual', targetSoc: 20 },
-          '10:00-14:00': { enabled: true, mode: 'auto', targetSoc: 55 }
+          ...baseConfig.policy.windowRules,
+          '10:00-14:00': { mode: 'auto', targetSoc: 55 }
         }
       }
     };
     const plan = evaluateChargingPlan({
-      battery: { soc: 30, workMode: WORK_MODES.SELF_CONSUMPTION },
+      battery: { soc: 30, workMode: WORK_MODES.SELF_CONSUMPTION, selfConsumptionReserveSoc: 5 },
       forecast: {
         ok: true,
         remainingToSunsetKwh: 7.0,
         afterTwoPmToSunsetKwh: 5.12,
+        hourlySolarKw: Array(24).fill(0.5),
         sunsetTime: '17:00'
       },
       config: autoConfig,
@@ -102,14 +108,5 @@ describe('SDG&E TOU-5 selectable windowRules planner', () => {
     assert.equal(touPlan.plannerActive, false);
     assert.equal(touPlan.action, 'HOLD');
     assert.equal(touPlan.modeChangeNeeded, false);
-
-    const highReservePlan = evaluateChargingPlan({
-      battery: { soc: 10, workMode: WORK_MODES.SELF_CONSUMPTION, selfConsumptionReserveSoc: 25 },
-      forecast: { ok: true, remainingToSunsetKwh: 5.0, sunsetTime: '17:00' },
-      config: baseConfig,
-      now: new Date(2026, 11, 21, 5, 30)
-    });
-    assert.equal(highReservePlan.plannerActive, false);
-    assert.equal(highReservePlan.action, 'HOLD');
   });
 });

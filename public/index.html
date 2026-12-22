@@ -88,6 +88,7 @@
             <div class="big-stat" id="planAction" style="margin-bottom:0.2rem;">--</div>
           </div>
           <div class="planner-quick-controls">
+            <span id="tentativeBuyBadge" class="badge badge-buy" title="Estimated grid purchase for the rest of today">Est. Buy: ~$0.00 (0.0 kWh)</span>
             <label class="inline-field">Sunset Goal (%)
               <input type="number" min="5" max="100" id="sunsetTargetQuick" style="width:68px;" />
             </label>
@@ -109,7 +110,14 @@
         <div class="tou-ticks">
           <span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span>
         </div>
-        <p class="subtitle" style="margin-bottom:0.45rem;">Click any TOU-5 row below to toggle grid-buy &amp; set its target SoC:</p>
+        <div class="tou-style-bar">
+          <span class="subtitle">0% = Discharge &bull; &gt;0% = Target by window end</span>
+          <div id="touViewSwitcher" class="segmented-control" role="group" aria-label="Schedule View Style">
+            <button type="button" data-view="bars" class="seg-btn active">Bars</button>
+            <button type="button" data-view="cards" class="seg-btn">Cards</button>
+            <button type="button" data-view="equalizer" class="seg-btn">Equalizer</button>
+          </div>
+        </div>
         <div id="touScheduleBars" class="tou-bars"></div>
       </article>
     </section>

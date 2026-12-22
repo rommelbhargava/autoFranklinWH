@@ -1,8 +1,10 @@
 let latestConfig = null;
 let latestPlan = null;
 let latestForecast = null;
+let latestSchedule = null;
 let selectedDay = null;
 let chartHistoryData = null;
+let touViewStyle = localStorage.getItem('touViewStyle') || 'bars';
 
 const SERIES_META = [
   { key: 'load', label: 'Load (kW)', color: '#38bdf8', axis: 'kw', enabled: true },
@@ -362,6 +364,13 @@ function renderStatus(data) {
     document.getElementById('planAction').textContent = plan.action.replace(/_/g, ' ');
     document.getElementById('planTargetSoc').textContent = `${plan.activeTargetSoc}%`;
 
+    const buyBadge = document.getElementById('tentativeBuyBadge');
+    if (buyBadge) {
+      const cost = Number(plan.tentativeBuyCost ?? 0).toFixed(2);
+      const kwh = Number(plan.tentativeBuyKwh ?? 0).toFixed(1);
+      buyBadge.textContent = `Est. Buy: ~$${cost} (${kwh} kWh)`;
+    }
+
     const reasonsList = document.getElementById('planReasons');
     reasonsList.innerHTML = '';
     for (const reason of plan.reasons || []) {
@@ -372,117 +381,8 @@ function renderStatus(data) {
   }
 
   if (schedule) {
-    document.getElementById('touPlanName').textContent = `${schedule.planName} (${schedule.seasonName} • ${schedule.dayName})`;
-    const cp = schedule.currentPeriod;
-    document.getElementById('touActivePeriod').textContent = cp
-      ? `${cp.name} (${cp.start}-${cp.end})`
-      : '--';
-
-    const fmtRate = (v) => (v !== null && v !== undefined ? `$${Number(v).toFixed(3)}` : '--');
-    document.getElementById('touCurrentRates').textContent = cp
-      ? `Buy ${fmtRate(cp.buyRate)} / Sell ${fmtRate(cp.sellRate)} /kWh`
-      : '--';
-
-    const toMins = (hhmm) => {
-      const [h, m] = String(hhmm || '00:00').split(':').map(Number);
-      return h * 60 + m;
-    };
-
-    const timeline = document.getElementById('touTimelineBar');
-    timeline.innerHTML = '';
-    const bars = document.getElementById('touScheduleBars');
-    bars.innerHTML = '';
-
-    const rules = (latestConfig || config)?.policy?.windowRules || {};
-
-    for (const p of schedule.periods || []) {
-      const key = `${p.start}-${p.end}`;
-      const rule = rules[key] || { enabled: false, mode: 'manual', targetSoc: 20 };
-      const mins = Math.max(0, toMins(p.end) - toMins(p.start));
-      const pct = (mins / 1440) * 100;
-      const tierClass = p.waveType === 4 ? 'super' : p.waveType === 2 ? 'peak' : 'off';
-
-      const seg = document.createElement('div');
-      seg.className = `tou-seg-${tierClass}`;
-      seg.style.width = `${pct}%`;
-      seg.style.opacity = rule.enabled ? '1' : '0.45';
-      seg.title = `${p.start}-${p.end} ${p.name}: Buy ${fmtRate(p.buyRate)} / Sell ${fmtRate(p.sellRate)}`;
-      timeline.appendChild(seg);
-
-      const isActive = cp && p.start === cp.start;
-      const row = document.createElement('div');
-      row.className = `tou-row tou-${tierClass}${isActive ? ' tou-active' : ''}${rule.enabled ? ' tou-selected' : ''}`;
-
-      const left = document.createElement('div');
-      left.className = 'tou-row-left';
-      const chk = document.createElement('input');
-      chk.type = 'checkbox';
-      chk.checked = Boolean(rule.enabled);
-      chk.addEventListener('click', (e) => e.stopPropagation());
-      chk.addEventListener('change', () => {
-        savePolicyUpdate((cfg) => {
-          cfg.policy.windowRules = cfg.policy.windowRules || {};
-          cfg.policy.windowRules[key] = { ...rule, enabled: chk.checked };
-        });
-      });
-
-      const titleSpan = document.createElement('span');
-      titleSpan.textContent = `${p.start}–${p.end} · ${p.name}`;
-      left.append(chk, titleSpan);
-
-      const right = document.createElement('div');
-      right.className = 'tou-row-right';
-      const rateSpan = document.createElement('span');
-      rateSpan.style.color = 'var(--muted)';
-      rateSpan.textContent = `Buy ${fmtRate(p.buyRate)} · Sell ${fmtRate(p.sellRate)}`;
-      right.appendChild(rateSpan);
-
-      if (rule.enabled) {
-        const isAuto = rule.mode === 'auto';
-        const modeBtn = document.createElement('button');
-        modeBtn.type = 'button';
-        modeBtn.className = `btn tou-mini-btn ${isAuto ? 'btn-secondary' : 'btn-warn'}`;
-        modeBtn.textContent = isAuto ? 'Auto' : 'Manual';
-        modeBtn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          savePolicyUpdate((cfg) => {
-            cfg.policy.windowRules = cfg.policy.windowRules || {};
-            cfg.policy.windowRules[key] = { ...rule, enabled: true, mode: isAuto ? 'manual' : 'auto' };
-          });
-        });
-
-        const socInput = document.createElement('input');
-        socInput.type = 'number';
-        socInput.min = '5';
-        socInput.max = '100';
-        socInput.className = 'tou-mini-input';
-        socInput.disabled = isAuto;
-        socInput.value = isAuto ? (latestPlan?.autoMiddayTargetSoc ?? rule.targetSoc ?? 55) : (rule.targetSoc ?? 20);
-        socInput.addEventListener('click', (e) => e.stopPropagation());
-        socInput.addEventListener('change', () => {
-          savePolicyUpdate((cfg) => {
-            cfg.policy.windowRules = cfg.policy.windowRules || {};
-            cfg.policy.windowRules[key] = { ...rule, enabled: true, mode: 'manual', targetSoc: Number(socInput.value) };
-          });
-        });
-
-        right.append(modeBtn, socInput);
-      }
-
-      row.append(left, right);
-      row.addEventListener('click', () => {
-        savePolicyUpdate((cfg) => {
-          cfg.policy.windowRules = cfg.policy.windowRules || {};
-          cfg.policy.windowRules[key] = { ...rule, enabled: !rule.enabled };
-        });
-      });
-
-      bars.appendChild(row);
-    }
-
-    const now = new Date();
-    const nowPct = ((now.getHours() * 60 + now.getMinutes()) / 1440) * 100;
-    document.getElementById('touNowPin').style.left = `${Math.min(99, Math.max(0, nowPct))}%`;
+    latestSchedule = schedule;
+    renderTouSchedule(schedule, config);
   }
 
   const logList = document.getElementById('activityLog');
@@ -494,6 +394,175 @@ function renderStatus(data) {
   }
 
   renderCharts(data);
+}
+
+function renderTouSchedule(schedule, config) {
+  document.getElementById('touPlanName').textContent = `${schedule.planName} (${schedule.seasonName} • ${schedule.dayName})`;
+  const cp = schedule.currentPeriod;
+  document.getElementById('touActivePeriod').textContent = cp
+    ? `${cp.name} (${cp.start}-${cp.end})`
+    : '--';
+
+  const fmtRate = (v) => (v !== null && v !== undefined ? `$${Number(v).toFixed(3)}` : '--');
+  document.getElementById('touCurrentRates').textContent = cp
+    ? `Buy ${fmtRate(cp.buyRate)} / Sell ${fmtRate(cp.sellRate)} /kWh`
+    : '--';
+
+  const toMins = (hhmm) => {
+    const [h, m] = String(hhmm || '00:00').split(':').map(Number);
+    return h * 60 + m;
+  };
+
+  const timeline = document.getElementById('touTimelineBar');
+  timeline.innerHTML = '';
+  const bars = document.getElementById('touScheduleBars');
+  bars.innerHTML = '';
+  bars.className = `tou-bars view-${touViewStyle}`;
+
+  const rules = (latestConfig || config)?.policy?.windowRules || {};
+
+  for (const p of schedule.periods || []) {
+    const key = `${p.start}-${p.end}`;
+    const rule = rules[key] || { mode: 'manual', targetSoc: 0 };
+    const isAuto = rule.mode === 'auto';
+    const effectiveVal = isAuto
+      ? (latestPlan?.autoMiddayTargetSoc ?? rule.targetSoc ?? 55)
+      : Number(rule.targetSoc ?? 0);
+    const hasTarget = effectiveVal > 0;
+
+    const mins = Math.max(0, toMins(p.end) - toMins(p.start));
+    const pct = (mins / 1440) * 100;
+    const tierClass = p.waveType === 4 ? 'super' : p.waveType === 2 ? 'peak' : 'off';
+
+    const seg = document.createElement('div');
+    seg.className = `tou-seg-${tierClass}`;
+    seg.style.width = `${pct}%`;
+    seg.style.opacity = hasTarget ? '1' : '0.45';
+    seg.title = `${p.start}-${p.end} ${p.name}: Buy ${fmtRate(p.buyRate)} / Sell ${fmtRate(p.sellRate)}`;
+    timeline.appendChild(seg);
+
+    const isActive = cp && p.start === cp.start;
+
+    const slider = document.createElement('input');
+    slider.type = 'range';
+    slider.min = '0';
+    slider.max = '100';
+    slider.step = '5';
+    slider.className = `apple-slider tier-${tierClass}`;
+    slider.value = String(effectiveVal);
+    slider.style.setProperty('--val', `${effectiveVal}%`);
+
+    const syncSliderVisual = (v) => {
+      slider.style.setProperty('--val', `${v}%`);
+      badge.className = `tou-target-badge${v === 0 ? ' is-discharge' : ''}`;
+      badge.textContent = v === 0 ? 'Discharge' : `${v}%`;
+    };
+
+    const badge = document.createElement('span');
+    badge.className = `tou-target-badge${effectiveVal === 0 ? ' is-discharge' : ''}`;
+    badge.textContent = effectiveVal === 0 ? 'Discharge' : `${effectiveVal}%`;
+
+    const modeBtn = document.createElement('button');
+    modeBtn.type = 'button';
+    modeBtn.className = `btn tou-mini-btn ${isAuto ? 'btn-primary' : 'btn-secondary'}`;
+    modeBtn.textContent = isAuto ? 'Auto' : 'Manual';
+    modeBtn.addEventListener('click', () => {
+      savePolicyUpdate((cfg) => {
+        cfg.policy.windowRules = cfg.policy.windowRules || {};
+        cfg.policy.windowRules[key] = { ...rule, mode: isAuto ? 'manual' : 'auto', targetSoc: Number(slider.value) };
+      });
+    });
+
+    if (touViewStyle === 'cards') {
+      const card = document.createElement('div');
+      card.className = `tou-mini-card${isActive ? ' tou-active' : ''}`;
+
+      const top = document.createElement('div');
+      top.className = 'tou-mini-card-top';
+      top.innerHTML = `<span><i class="tou-tier-dot ${tierClass}"></i><strong>${p.start}–${p.end}</strong></span>`;
+      top.appendChild(badge);
+
+      const sub = document.createElement('div');
+      sub.style.cssText = 'display:flex;justify-content:space-between;align-items:center;font-size:0.71rem;color:var(--muted);';
+      sub.innerHTML = `<span>${p.name} · ${fmtRate(p.buyRate)}</span>`;
+      sub.appendChild(modeBtn);
+
+      slider.addEventListener('input', () => {
+        syncSliderVisual(Number(slider.value));
+      });
+      slider.addEventListener('change', () => {
+        savePolicyUpdate((cfg) => {
+          cfg.policy.windowRules = cfg.policy.windowRules || {};
+          cfg.policy.windowRules[key] = { mode: 'manual', targetSoc: Number(slider.value) };
+        });
+      });
+
+      card.append(top, slider, sub);
+      bars.appendChild(card);
+    } else if (touViewStyle === 'equalizer') {
+      const col = document.createElement('div');
+      col.className = `tou-eq-col${isActive ? ' tou-active' : ''}`;
+
+      const head = document.createElement('div');
+      head.innerHTML = `<i class="tou-tier-dot ${tierClass}"></i><strong>${p.start.slice(0, 2)}–${p.end.slice(0, 2)}</strong>`;
+
+      const track = document.createElement('div');
+      track.className = 'tou-eq-track';
+      const eqFill = document.createElement('div');
+      eqFill.className = 'tou-eq-fill';
+      eqFill.style.height = `${effectiveVal}%`;
+      track.appendChild(eqFill);
+
+      slider.style.width = '100%';
+      slider.addEventListener('input', () => {
+        const v = Number(slider.value);
+        eqFill.style.height = `${v}%`;
+        syncSliderVisual(v);
+      });
+      slider.addEventListener('change', () => {
+        savePolicyUpdate((cfg) => {
+          cfg.policy.windowRules = cfg.policy.windowRules || {};
+          cfg.policy.windowRules[key] = { mode: 'manual', targetSoc: Number(slider.value) };
+        });
+      });
+
+      col.append(head, track, badge, slider, modeBtn);
+      bars.appendChild(col);
+    } else {
+      const row = document.createElement('div');
+      row.className = `tou-row${isActive ? ' tou-active' : ''}`;
+
+      const fill = document.createElement('div');
+      fill.className = 'tou-row-fill';
+      fill.style.width = `${effectiveVal}%`;
+
+      const info = document.createElement('div');
+      info.innerHTML = `<div><i class="tou-tier-dot ${tierClass}"></i><strong>${p.start}–${p.end}</strong> · ${p.name}</div><div style="color:var(--muted);font-size:0.71rem;padding-left:12px;">Buy ${fmtRate(p.buyRate)} · Sell ${fmtRate(p.sellRate)}</div>`;
+
+      const sliderWrap = document.createElement('div');
+      sliderWrap.className = 'tou-slider-wrap';
+      sliderWrap.append(slider, badge);
+
+      slider.addEventListener('input', () => {
+        const v = Number(slider.value);
+        fill.style.width = `${v}%`;
+        syncSliderVisual(v);
+      });
+      slider.addEventListener('change', () => {
+        savePolicyUpdate((cfg) => {
+          cfg.policy.windowRules = cfg.policy.windowRules || {};
+          cfg.policy.windowRules[key] = { mode: 'manual', targetSoc: Number(slider.value) };
+        });
+      });
+
+      row.append(fill, info, sliderWrap, modeBtn);
+      bars.appendChild(row);
+    }
+  }
+
+  const now = new Date();
+  const nowPct = ((now.getHours() * 60 + now.getMinutes()) / 1440) * 100;
+  document.getElementById('touNowPin').style.left = `${Math.min(99, Math.max(0, nowPct))}%`;
 }
 
 async function refresh() {
@@ -588,6 +657,19 @@ document.addEventListener('keydown', (e) => {
     settingsModal.hidden = true;
     logsModal.hidden = true;
   }
+});
+
+document.querySelectorAll('#touViewSwitcher .seg-btn').forEach((btn) => {
+  if (btn.dataset.view === touViewStyle) btn.classList.add('active');
+  else btn.classList.remove('active');
+  btn.addEventListener('click', () => {
+    touViewStyle = btn.dataset.view;
+    localStorage.setItem('touViewStyle', touViewStyle);
+    document.querySelectorAll('#touViewSwitcher .seg-btn').forEach((b) => {
+      b.classList.toggle('active', b.dataset.view === touViewStyle);
+    });
+    if (latestSchedule) renderTouSchedule(latestSchedule, latestConfig);
+  });
 });
 
 window.addEventListener('resize', () => {
