@@ -661,6 +661,18 @@ document.getElementById('btnNextDay').addEventListener('click', () => {
 
 const settingsModal = document.getElementById('settingsModal');
 const logsModal = document.getElementById('logsModal');
+const historyModal = document.getElementById('historyModal');
+
+document.getElementById('btnHistory').addEventListener('click', () => {
+  historyModal.hidden = false;
+  requestAnimationFrame(() => drawUnifiedChart());
+});
+document.getElementById('btnCloseHistory').addEventListener('click', () => {
+  historyModal.hidden = true;
+});
+historyModal.addEventListener('click', (e) => {
+  if (e.target === historyModal) historyModal.hidden = true;
+});
 
 document.getElementById('btnSettings').addEventListener('click', () => {
   settingsModal.hidden = false;
@@ -686,6 +698,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     settingsModal.hidden = true;
     logsModal.hidden = true;
+    historyModal.hidden = true;
   }
 });
 
@@ -719,6 +732,67 @@ document.getElementById('weatherToggleBtn').addEventListener('click', () => {
   applyWeatherCollapse();
 });
 
+function initMovableWidgets() {
+  const grid = document.getElementById('dashboardGrid');
+  if (!grid) return;
+
+  const savedOrder = JSON.parse(localStorage.getItem('widgetOrder') || 'null');
+  if (Array.isArray(savedOrder)) {
+    for (const id of savedOrder) {
+      const el = grid.querySelector(`[data-widget-id="${id}"]`);
+      if (el) grid.appendChild(el);
+    }
+  }
+
+  let draggedEl = null;
+
+  grid.querySelectorAll('.widget-card').forEach((card) => {
+    card.addEventListener('dragstart', (e) => {
+      if (e.target.closest('input, button, select, summary, canvas')) {
+        e.preventDefault();
+        return;
+      }
+      draggedEl = card;
+      card.classList.add('is-dragging');
+      e.dataTransfer.effectAllowed = 'move';
+    });
+
+    card.addEventListener('dragend', () => {
+      card.classList.remove('is-dragging');
+      grid.querySelectorAll('.widget-card').forEach((c) => c.classList.remove('drag-over'));
+      draggedEl = null;
+    });
+
+    card.addEventListener('dragover', (e) => {
+      if (!draggedEl || draggedEl === card) return;
+      e.preventDefault();
+      card.classList.add('drag-over');
+    });
+
+    card.addEventListener('dragleave', () => {
+      card.classList.remove('drag-over');
+    });
+
+    card.addEventListener('drop', (e) => {
+      e.preventDefault();
+      card.classList.remove('drag-over');
+      if (!draggedEl || draggedEl === card) return;
+      const cards = [...grid.querySelectorAll('.widget-card')];
+      const fromIdx = cards.indexOf(draggedEl);
+      const toIdx = cards.indexOf(card);
+      if (fromIdx < toIdx) {
+        card.after(draggedEl);
+      } else {
+        card.before(draggedEl);
+      }
+      const nextOrder = [...grid.querySelectorAll('.widget-card')].map((el) => el.dataset.widgetId);
+      localStorage.setItem('widgetOrder', JSON.stringify(nextOrder));
+      drawUnifiedChart();
+    });
+  });
+}
+
+initMovableWidgets();
 applyWeatherCollapse();
 applyTheme();
 renderChartToggles();

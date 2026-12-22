@@ -21,16 +21,17 @@
     </div>
   </header>
 
-  <main class="container">
-    <section class="top-dashboard-grid">
-      <div class="left-stack">
-        <article class="card battery-card">
+  <main class="container" id="dashboardGrid">
+    <article class="card battery-card widget-card" data-widget-id="battery" draggable="true">
         <div class="battery-hero">
           <div>
             <h2>Battery &amp; Power</h2>
             <div class="big-stat" id="batterySoc" style="margin-bottom:0.15rem;">--%</div>
           </div>
-          <span id="batteryMode" class="battery-mode-pill">--</span>
+          <div style="display:flex;align-items:center;gap:0.4rem;">
+            <span id="batteryMode" class="battery-mode-pill">--</span>
+            <button type="button" id="btnHistory" class="btn btn-secondary tou-mini-btn">History</button>
+          </div>
         </div>
 
         <div class="battery-meter-track">
@@ -62,7 +63,7 @@
         </div>
       </article>
 
-      <article class="card weather-card" id="weatherCard">
+      <article class="card weather-card widget-card" id="weatherCard" data-widget-id="weather" draggable="true">
         <div class="weather-hero" id="weatherToggleBtn" role="button" tabindex="0" title="Click to expand/collapse weather details">
           <div>
             <h2>Weather &amp; Solar</h2>
@@ -87,9 +88,8 @@
           <div class="meta-row"><span>Cloud Cover:</span><strong id="cloudCover">--%</strong></div>
         </div>
       </article>
-      </div>
 
-      <article class="card planner-card">
+      <article class="card planner-card widget-card" data-widget-id="planner" draggable="true">
         <div class="planner-header">
           <div>
             <h2>Charging Planner &amp; SDG&amp;E TOU-5</h2>
@@ -143,30 +143,34 @@
           <div id="touScheduleBars" class="tou-bars" style="margin-top:0.6rem;"></div>
         </details>
       </article>
-    </section>
 
-    <section class="card">
+    <section class="card widget-card span-full" data-widget-id="reasoning" draggable="true">
       <h2>Planner Reasoning</h2>
       <ul id="planReasons" class="reasons-list"></ul>
     </section>
 
-    <section class="card">
-      <div class="chart-header">
+  </main>
+
+  <div id="historyModal" class="modal-backdrop" hidden>
+    <div class="modal-sheet card" role="dialog" aria-modal="true" aria-labelledby="historyTitle" style="width:min(1060px, 100%);">
+      <div class="modal-header">
         <div>
-          <h2 style="margin-bottom:0.2rem;">Energy &amp; Battery History (5-Min Resolution)</h2>
+          <h2 id="historyTitle" style="margin:0 0 0.2rem;">Energy &amp; Battery History (5-Min Resolution)</h2>
           <span class="subtitle">Compare selected day, previous day, solar, grid buy, and forecasted SoC</span>
         </div>
-        <div class="date-nav">
-          <button type="button" id="btnPrevDay" class="btn btn-secondary" title="Previous Day">&larr;</button>
-          <span id="chartDateLabel" class="date-label">--</span>
-          <button type="button" id="btnNextDay" class="btn btn-secondary" title="Next Day">&rarr;</button>
+        <div style="display:flex;align-items:center;gap:0.6rem;flex-wrap:wrap;">
+          <div class="date-nav">
+            <button type="button" id="btnPrevDay" class="btn btn-secondary" title="Previous Day">&larr;</button>
+            <span id="chartDateLabel" class="date-label">--</span>
+            <button type="button" id="btnNextDay" class="btn btn-secondary" title="Next Day">&rarr;</button>
+          </div>
+          <button type="button" id="btnCloseHistory" class="btn btn-secondary">Close</button>
         </div>
       </div>
       <div id="chartToggles" class="chart-toggles"></div>
       <canvas id="unifiedChart" height="290"></canvas>
-    </section>
-
-  </main>
+    </div>
+  </div>
 
   <div id="logsModal" class="modal-backdrop" hidden>
     <div class="modal-sheet card" role="dialog" aria-modal="true" aria-labelledby="logsTitle">
