@@ -1,7 +1,7 @@
 {
-  "name": "franklinwh-cloudy-charger",
+  "name": "auto-franklinwh",
   "version": "1.0.0",
-  "description": "Local-network Home Assistant companion server for FranklinWH cloudy-day solar and utility battery charging",
+  "description": "autoFranklinWH: Local-network FranklinWH SDG&E TOU-5 smart battery charger and solar dashboard",
   "type": "module",
   "main": "src/server.js",
   "scripts": {
