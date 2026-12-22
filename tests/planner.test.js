@@ -109,4 +109,61 @@ describe('SDG&E TOU-5 slider-based windowRules planner', () => {
     assert.equal(touPlan.action, 'HOLD');
     assert.equal(touPlan.modeChangeNeeded, false);
   });
+
+  it('holds battery at current SoC during Super Off-Peak when holdBatteryInSuperOffPeak is enabled, then restores 5%', () => {
+    const holdConfig = {
+      policy: {
+        ...baseConfig.policy,
+        holdBatteryInSuperOffPeak: true
+      }
+    };
+    const superOffPeakPlan = evaluateChargingPlan({
+      battery: { soc: 44, workMode: WORK_MODES.SELF_CONSUMPTION, selfConsumptionReserveSoc: 5 },
+      forecast: { ok: true, remainingToSunsetKwh: 15, hourlySolarKw: Array(24).fill(3), sunsetTime: '17:00' },
+      config: holdConfig,
+      now: new Date(2026, 11, 21, 11, 0)
+    });
+    assert.equal(superOffPeakPlan.action, 'HOLD_BATTERY_GRID_LOAD');
+    assert.equal(superOffPeakPlan.recommendedWorkMode, WORK_MODES.SELF_CONSUMPTION);
+    assert.equal(superOffPeakPlan.recommendedReserveSoc, 44);
+    assert.equal(superOffPeakPlan.modeChangeNeeded, true);
+
+    const afterSuperOffPeakPlan = evaluateChargingPlan({
+      battery: { soc: 50, workMode: WORK_MODES.SELF_CONSUMPTION, selfConsumptionReserveSoc: 44 },
+      forecast: { ok: true, remainingToSunsetKwh: 5, sunsetTime: '17:00' },
+      config: holdConfig,
+      plannerOwnsHold: true,
+      now: new Date(2026, 11, 21, 14, 15)
+    });
+    assert.equal(afterSuperOffPeakPlan.action, 'RETURN_TO_NORMAL');
+    assert.equal(afterSuperOffPeakPlan.recommendedReserveSoc, 5);
+    assert.equal(afterSuperOffPeakPlan.modeChangeNeeded, true);
+  });
+
+  it('accounts for high live EV/home load so Auto 10am-2pm buys grid power to hit sunset goal', () => {
+    const autoConfig = {
+      policy: {
+        ...baseConfig.policy,
+        sunsetTargetSoc: 90,
+        windowRules: {
+          ...baseConfig.policy.windowRules,
+          '10:00-14:00': { mode: 'auto', targetSoc: 0 }
+        }
+      }
+    };
+    const plan = evaluateChargingPlan({
+      battery: { soc: 21, homeLoadKw: 7.5, workMode: WORK_MODES.SELF_CONSUMPTION, selfConsumptionReserveSoc: 5 },
+      forecast: {
+        ok: true,
+        remainingToSunsetKwh: 14.0,
+        afterTwoPmToSunsetKwh: 6.48,
+        hourlySolarKw: Array(24).fill(2.5),
+        sunsetTime: '17:00'
+      },
+      config: autoConfig,
+      now: new Date(2026, 11, 21, 13, 15)
+    });
+    assert.equal(plan.willReachSunsetTargetBySolar, false);
+    assert.equal(plan.action, 'CHARGE_FROM_GRID');
+  });
 });

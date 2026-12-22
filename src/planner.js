@@ -62,6 +62,7 @@ export function evaluateChargingPlan({
   config,
   mlModel = null,
   plannerOwnsCharge = false,
+  plannerOwnsHold = false,
   now = new Date()
 }) {
   const policy = config.policy || {};
@@ -69,6 +70,7 @@ export function evaluateChargingPlan({
   const maxChargeRateKw = Number(policy.maxChargeRateKw ?? 5.0);
   const avgLoadKw = Number(policy.avgDaytimeLoadKw ?? 0.8);
   const sunsetTargetSoc = Number(policy.sunsetTargetSoc ?? 80);
+  const holdInSuperOffPeak = Boolean(policy.holdBatteryInSuperOffPeak);
   const windowRules = policy.windowRules || {};
   const useMl = policy.predictionMode === 'ml' && Boolean(mlModel?.loadWeights);
   const predictionModeUsed = useMl ? 'ml' : 'formula';
@@ -79,13 +81,27 @@ export function evaluateChargingPlan({
   const isSelfConsumption5 =
     currentWorkMode === WORK_MODES.SELF_CONSUMPTION &&
     (reserveSoc === null || reserveSoc === undefined || Number(reserveSoc) === 5);
+  const isSelfConsumptionHold =
+    currentWorkMode === WORK_MODES.SELF_CONSUMPTION && holdInSuperOffPeak;
   const isPlannerCharging = currentWorkMode === WORK_MODES.EMERGENCY_BACKUP && Boolean(plannerOwnsCharge);
-  const plannerActive = isSelfConsumption5 || isPlannerCharging;
+  const isPlannerHolding = currentWorkMode === WORK_MODES.SELF_CONSUMPTION && Boolean(plannerOwnsHold);
+  const plannerActive = isSelfConsumption5 || isSelfConsumptionHold || isPlannerCharging || isPlannerHolding;
 
   const sunsetMinutes = parseTimeToMinutes(forecast?.sunsetTime || '17:00');
   const nowMinutes = now.getHours() * 60 + now.getMinutes();
   const hoursUntilSunset = Math.max(0, (sunsetMinutes - nowMinutes) / 60);
   const hoursAfterTwoPm = Math.max(0, (sunsetMinutes - 14 * 60) / 60);
+
+  const periods = schedule?.periods?.length ? schedule.periods : FALLBACK_PERIODS;
+  const activePeriod = periods.find((p) => isTimeInWindow(now, p.start, p.end)) || periods[0];
+  const windowKey = `${activePeriod.start}-${activePeriod.end}`;
+  const activeRule = windowRules[windowKey] || { mode: 'manual', targetSoc: 0 };
+
+  const liveLoadKw = Number(battery?.homeLoadKw);
+  const windowEndMins = parseTimeToMinutes(activePeriod.end);
+  const hoursLeftInWindow = Math.max(0, (windowEndMins - nowMinutes) / 60);
+  const effectiveWindowLoadKw =
+    Number.isFinite(liveLoadKw) && liveLoadKw > avgLoadKw ? liveLoadKw : avgLoadKw;
 
   const forecastAvailable = Boolean(forecast?.ok);
   const sunsetHour = Math.ceil(sunsetMinutes / 60);
@@ -96,7 +112,9 @@ export function evaluateChargingPlan({
 
   let remainingSolarKwh = Number(forecast?.remainingToSunsetKwh ?? 0);
   let afterTwoPmSolarKwh = Number(forecast?.afterTwoPmToSunsetKwh ?? 0);
-  let expectedLoadToSunsetKwh = hoursUntilSunset * avgLoadKw;
+  let expectedLoadToSunsetKwh =
+    hoursLeftInWindow * effectiveWindowLoadKw +
+    Math.max(0, hoursUntilSunset - hoursLeftInWindow) * avgLoadKw;
   let expectedLoadAfterTwoPmKwh = hoursAfterTwoPm * avgLoadKw;
 
   if (useMl && forecastAvailable && Array.isArray(forecast?.hourlySolarKw)) {
@@ -104,6 +122,7 @@ export function evaluateChargingPlan({
     afterTwoPmSolarKwh = 0;
     expectedLoadToSunsetKwh = 0;
     expectedLoadAfterTwoPmKwh = 0;
+    const windowEndHour = Math.floor(windowEndMins / 60);
     for (let h = currentHour; h < sunsetHour && h < 24; h++) {
       const pred = predictWithModel(mlModel, {
         hour: h,
@@ -113,7 +132,8 @@ export function evaluateChargingPlan({
         cloudPct
       });
       remainingSolarKwh += pred.predictedSolarKw;
-      expectedLoadToSunsetKwh += pred.predictedLoadKw;
+      const hLoad = h < windowEndHour ? Math.max(pred.predictedLoadKw, effectiveWindowLoadKw) : pred.predictedLoadKw;
+      expectedLoadToSunsetKwh += hLoad;
       if (h >= 14) {
         afterTwoPmSolarKwh += pred.predictedSolarKw;
         expectedLoadAfterTwoPmKwh += pred.predictedLoadKw;
@@ -139,11 +159,6 @@ export function evaluateChargingPlan({
     : 0;
   const willReachSunsetTargetBySolar = forecastAvailable && projectedSunsetSoc >= sunsetTargetSoc;
 
-  const periods = schedule?.periods?.length ? schedule.periods : FALLBACK_PERIODS;
-  const activePeriod = periods.find((p) => isTimeInWindow(now, p.start, p.end)) || periods[0];
-  const windowKey = `${activePeriod.start}-${activePeriod.end}`;
-  const activeRule = windowRules[windowKey] || { mode: 'manual', targetSoc: 0 };
-
   const isAuto = activeRule.mode === 'auto';
   const rawTargetSoc = isAuto
     ? willReachSunsetTargetBySolar
@@ -160,9 +175,14 @@ export function evaluateChargingPlan({
   let activeTargetSoc = isTargetActive ? rawTargetSoc : 0;
   let action = 'HOLD';
   let recommendedWorkMode = currentWorkMode;
+  let recommendedReserveSoc = 5;
+  let nextEvent = 'Monitoring battery & solar forecast';
+  let nextEventTime = null;
+  let nextEventShort = '';
   const reasons = [];
 
   if (!plannerActive) {
+    nextEvent = 'Paused — set FranklinWH to Self-Consumption (5% reserve) to activate';
     reasons.push(
       `Planner paused: active only when FranklinWH is in Self-Consumption with 5% reserve (currently ${battery?.workModeLabel || `Mode ${currentWorkMode}`}${reserveSoc !== null && reserveSoc !== undefined ? `, reserve ${reserveSoc}%` : ''}).`
     );
@@ -173,7 +193,7 @@ export function evaluateChargingPlan({
     const solarRestOfWindowKwh = forecastAvailable
       ? getSolarInWindowKwh(forecast, currentHour, windowEndHour)
       : 0;
-    const netSolarInWindowKwh = solarRestOfWindowKwh - hoursLeftInWindow * avgLoadKw;
+    const netSolarInWindowKwh = solarRestOfWindowKwh - hoursLeftInWindow * effectiveWindowLoadKw;
     const projectedWindowEndSoc = Math.min(
       100,
       Number((currentSoc + (netSolarInWindowKwh / capacityKwh) * 100).toFixed(1))
@@ -190,8 +210,10 @@ export function evaluateChargingPlan({
     const jitStartHhmm = formatMinutesToHhmm(jitStartMins);
 
     if (isAuto && !forecastAvailable) {
+      nextEvent = 'Waiting for solar forecast';
       reasons.push('Solar forecast unavailable for Auto window; holding current mode.');
     } else if (forecastAvailable && projectedWindowEndSoc >= rawTargetSoc) {
+      nextEvent = `Solar projected to reach ${rawTargetSoc}% by ${activePeriod.end} (no grid buy needed)`;
       reasons.push(
         `Window ${windowKey}: Weather/solar forecast projects ${projectedWindowEndSoc}% by ${activePeriod.end} (meets ${rawTargetSoc}% target without buying grid power).`
       );
@@ -204,15 +226,24 @@ export function evaluateChargingPlan({
       if (nowMinutes >= jitStartMins) {
         action = 'CHARGE_FROM_GRID';
         recommendedWorkMode = WORK_MODES.EMERGENCY_BACKUP;
+        nextEvent = `Buying grid power now until ${activePeriod.end} (target ${rawTargetSoc}%)`;
+        nextEventTime = activePeriod.end;
+        nextEventShort = `End Buy (${rawTargetSoc}%)`;
         reasons.push(
           `Window ${windowKey}: JIT start ${jitStartHhmm} reached at ${maxChargeRateKw} kW. Charging ${currentSoc}% -> ${rawTargetSoc}% by ${activePeriod.end}.`
         );
       } else {
+        nextEvent = `Battery will start buying at ${jitStartHhmm} to reach ${rawTargetSoc}% by ${activePeriod.end}`;
+        nextEventTime = jitStartHhmm;
+        nextEventShort = `Buy -> ${rawTargetSoc}%`;
         reasons.push(
           `Window ${windowKey}: Battery ${currentSoc}% (< ${rawTargetSoc}% target). Waiting until ${jitStartHhmm} (JIT at ${maxChargeRateKw} kW) while solar charges first.`
         );
       }
     } else {
+      nextEvent = `Target ${rawTargetSoc}% reached — holding until ${activePeriod.end}`;
+      nextEventTime = activePeriod.end;
+      nextEventShort = 'End Window';
       reasons.push(`Window ${windowKey} target (${rawTargetSoc}%) reached (${currentSoc}%).`);
       if (currentWorkMode === WORK_MODES.EMERGENCY_BACKUP) {
         action = 'RETURN_TO_NORMAL';
@@ -221,6 +252,22 @@ export function evaluateChargingPlan({
       }
     }
   } else {
+    const idx = periods.indexOf(activePeriod);
+    const orderedNext = [...periods.slice(idx + 1), ...periods.slice(0, idx)];
+    const nextTargetPeriod = orderedNext.find((p) => {
+      const r = windowRules[`${p.start}-${p.end}`];
+      return r && (r.mode === 'auto' || Number(r.targetSoc) > 0);
+    });
+    if (nextTargetPeriod) {
+      const nr = windowRules[`${nextTargetPeriod.start}-${nextTargetPeriod.end}`];
+      const nTarget = nr.mode === 'auto' ? autoMiddayTargetSoc : Number(nr.targetSoc);
+      nextEvent = `Next target window: ${nextTargetPeriod.start}–${nextTargetPeriod.end} (${nr.mode === 'auto' ? `Auto ${nTarget}%` : `${nTarget}%`})`;
+      nextEventTime = nextTargetPeriod.start;
+      nextEventShort = `Next ${nTarget}%`;
+    } else {
+      nextEvent = 'Discharging normally (all windows set to 0%)';
+    }
+
     if (isAuto && willReachSunsetTargetBySolar) {
       reasons.push(
         `Window ${windowKey} (Auto): Solar projects ${projectedSunsetSoc}% by sunset, meeting ${sunsetTargetSoc}% goal. Discharging normally.`
@@ -237,12 +284,44 @@ export function evaluateChargingPlan({
     }
   }
 
+  const isSuperOffPeak = activePeriod.waveType === 4 || String(activePeriod.name).includes('super-off-peak');
+  const holdFloorSoc = Math.max(5, Math.min(100, Math.ceil(currentSoc)));
+
+  if (plannerActive && holdInSuperOffPeak && isSuperOffPeak && action !== 'CHARGE_FROM_GRID') {
+    if (
+      currentWorkMode !== WORK_MODES.SELF_CONSUMPTION ||
+      reserveSoc === null ||
+      reserveSoc === undefined ||
+      Number(reserveSoc) < holdFloorSoc ||
+      Math.abs(Number(reserveSoc) - holdFloorSoc) >= 2
+    ) {
+      action = 'HOLD_BATTERY_GRID_LOAD';
+      recommendedWorkMode = WORK_MODES.SELF_CONSUMPTION;
+      recommendedReserveSoc = holdFloorSoc;
+      reasons.push(
+        `Super Off-Peak EV/Grid Hold active: setting Self-Consumption reserve to ${holdFloorSoc}% so home/EV loads pull from cheap grid instead of draining battery.`
+      );
+    } else {
+      reasons.push(
+        `Super Off-Peak EV/Grid Hold active: battery held at ${reserveSoc}% reserve while grid supplies loads.`
+      );
+    }
+  } else if (plannerActive && (!holdInSuperOffPeak || !isSuperOffPeak) && plannerOwnsHold && Number(reserveSoc) > 5) {
+    action = 'RETURN_TO_NORMAL';
+    recommendedWorkMode = WORK_MODES.SELF_CONSUMPTION;
+    recommendedReserveSoc = 5;
+    reasons.push('Super Off-Peak ended: restoring Self-Consumption reserve back to 5% for normal discharge.');
+  }
+
   return {
     evaluatedAt: now.toISOString(),
     plannerActive,
     predictionModeUsed,
     phase,
     windowKey,
+    nextEvent,
+    nextEventTime,
+    nextEventShort,
     activeTargetSoc,
     autoMiddayTargetSoc,
     sunsetTargetSoc,
@@ -252,7 +331,11 @@ export function evaluateChargingPlan({
     willReachSunsetTargetBySolar,
     action,
     recommendedWorkMode,
-    modeChangeNeeded: recommendedWorkMode !== currentWorkMode,
+    recommendedReserveSoc,
+    modeChangeNeeded:
+      recommendedWorkMode !== currentWorkMode ||
+      (action === 'HOLD_BATTERY_GRID_LOAD' && Math.abs(Number(reserveSoc ?? 5) - recommendedReserveSoc) >= 2) ||
+      (action === 'RETURN_TO_NORMAL' && Number(reserveSoc ?? 5) > 5),
     autoControlEnabled: Boolean(policy.autoControlEnabled),
     reasons
   };

@@ -27,6 +27,7 @@ export const DEFAULT_CONFIG = {
   },
   policy: {
     autoControlEnabled: false, // false = dry-run, true = live mode switching
+    holdBatteryInSuperOffPeak: false, // true = prevent battery discharge during Super Off-Peak (e.g. EV charging)
     predictionMode: 'formula', // 'formula' | 'ml'
     batteryCapacityKwh: 13.6,
     maxChargeRateKw: 5.0,

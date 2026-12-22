@@ -35,6 +35,7 @@ const state = {
   yesterdayHistory: null,
   forecastCurve: null,
   plannerOwnsCharge: false,
+  plannerOwnsHold: false,
   logs: [],
   schedulerTimer: null
 };
@@ -75,6 +76,9 @@ export async function runEvaluationCycle(trigger = 'scheduler') {
     if (battery.workMode !== WORK_MODES.EMERGENCY_BACKUP) {
       state.plannerOwnsCharge = false;
     }
+    if (battery.workMode !== WORK_MODES.SELF_CONSUMPTION || Number(battery.selfConsumptionReserveSoc ?? 5) <= 5) {
+      state.plannerOwnsHold = false;
+    }
 
     if (!state.mlModel) {
       state.mlModel = await loadTrainedModel().catch(() => null);
@@ -87,6 +91,7 @@ export async function runEvaluationCycle(trigger = 'scheduler') {
       config,
       mlModel: state.mlModel,
       plannerOwnsCharge: state.plannerOwnsCharge,
+      plannerOwnsHold: state.plannerOwnsHold,
       now
     });
     const forecastCurve = buildForecastedChargingCurve({
@@ -121,10 +126,13 @@ export async function runEvaluationCycle(trigger = 'scheduler') {
 
     if (plan.modeChangeNeeded) {
       const modeTargetSoc =
-        plan.recommendedWorkMode === WORK_MODES.SELF_CONSUMPTION ? 5 : plan.activeTargetSoc;
+        plan.recommendedWorkMode === WORK_MODES.SELF_CONSUMPTION
+          ? (plan.recommendedReserveSoc ?? 5)
+          : plan.activeTargetSoc;
       if (config.policy.autoControlEnabled) {
         const res = await client.setOperatingMode(config, plan.recommendedWorkMode, modeTargetSoc);
         state.plannerOwnsCharge = plan.recommendedWorkMode === WORK_MODES.EMERGENCY_BACKUP;
+        state.plannerOwnsHold = plan.action === 'HOLD_BATTERY_GRID_LOAD';
         addLog('action', `[${trigger}] Switched FranklinWH to ${res.workModeLabel} (reserve/target ${modeTargetSoc}%).`);
         state.battery = await client.getStatus(config);
       } else {
