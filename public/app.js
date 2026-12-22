@@ -1105,66 +1105,6 @@ document.getElementById('weatherToggleBtn').addEventListener('click', () => {
   applyWeatherCollapse();
 });
 
-function initMovableWidgets() {
-  const grid = document.getElementById('dashboardGrid');
-  if (!grid) return;
-
-  const savedOrder = JSON.parse(localStorage.getItem('widgetOrder') || 'null');
-  if (Array.isArray(savedOrder)) {
-    for (const id of savedOrder) {
-      const el = grid.querySelector(`[data-widget-id="${id}"]`);
-      if (el) grid.appendChild(el);
-    }
-  }
-
-  let draggedEl = null;
-
-  grid.querySelectorAll('.widget-card').forEach((card) => {
-    card.addEventListener('dragstart', (e) => {
-      if (e.target.closest('input, button, select, summary, canvas, .dag-node')) {
-        e.preventDefault();
-        return;
-      }
-      draggedEl = card;
-      card.classList.add('is-dragging');
-      e.dataTransfer.effectAllowed = 'move';
-    });
-
-    card.addEventListener('dragend', () => {
-      card.classList.remove('is-dragging');
-      grid.querySelectorAll('.widget-card').forEach((c) => c.classList.remove('drag-over'));
-      draggedEl = null;
-    });
-
-    card.addEventListener('dragover', (e) => {
-      if (!draggedEl || draggedEl === card) return;
-      e.preventDefault();
-      card.classList.add('drag-over');
-    });
-
-    card.addEventListener('dragleave', () => {
-      card.classList.remove('drag-over');
-    });
-
-    card.addEventListener('drop', (e) => {
-      e.preventDefault();
-      card.classList.remove('drag-over');
-      if (!draggedEl || draggedEl === card) return;
-      const cards = [...grid.querySelectorAll('.widget-card')];
-      const fromIdx = cards.indexOf(draggedEl);
-      const toIdx = cards.indexOf(card);
-      if (fromIdx < toIdx) {
-        card.after(draggedEl);
-      } else {
-        card.before(draggedEl);
-      }
-      const nextOrder = [...grid.querySelectorAll('.widget-card')].map((el) => el.dataset.widgetId);
-      localStorage.setItem('widgetOrder', JSON.stringify(nextOrder));
-      drawUnifiedChart();
-    });
-  });
-}
-
 const toggleLogicChart = document.getElementById('toggleLogicChart');
 if (toggleLogicChart) {
   toggleLogicChart.checked = showLogicChart;
@@ -1182,7 +1122,6 @@ document.getElementById('btnResetDag').addEventListener('click', () => {
   refresh();
 });
 
-initMovableWidgets();
 applyWeatherCollapse();
 applyTheme();
 renderChartToggles();
