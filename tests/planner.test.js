@@ -196,9 +196,9 @@ describe('SDG&E TOU-5 slider-based windowRules planner', () => {
       config: autoConfig,
       now: new Date(2026, 11, 21, 12, 0)
     });
-    // 70% + ~22.8% = 92.8% >= 90% sunset goal => should NOT buy grid power and cause export!
+    // 70% + ~22.8% = 92.8% >= 90% sunset goal => should NOT buy grid power (holds battery for EV instead)
     assert.equal(plan.willReachSunsetTargetBySolar, true);
-    assert.equal(plan.action, 'HOLD');
+    assert.equal(plan.action, 'HOLD_BATTERY_GRID_LOAD');
   });
 
   it('auto-detects EV charging (>=3 kW) in Super Off-Peak and triggers EV drain alert on excess solar', () => {
