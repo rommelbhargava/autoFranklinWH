@@ -103,7 +103,7 @@
         </div>
       </article>
 
-      <article class="card planner-card widget-card" data-widget-id="planner" draggable="true">
+      <article class="card planner-card widget-card span-full" data-widget-id="planner" draggable="true">
         <div class="planner-header">
           <div>
             <h2>Charging Planner &amp; SDG&amp;E TOU-5</h2>
@@ -115,7 +115,16 @@
               <option value="formula">Formula</option>
               <option value="ml">ML Model</option>
             </select>
-            <button id="btnLock" type="button" class="btn btn-warn" title="Lock/Unlock sliders and controls">&#x1F512; Locked</button>
+            <div id="lockControlWrap" class="lock-control-wrap">
+              <div id="slideUnlockBox" class="slide-unlock-box">
+                <span class="slide-unlock-text">Slide to unlock</span>
+                <input type="range" min="0" max="100" value="0" id="slideUnlockRange" class="slide-unlock-range" title="Slide all the way right to unlock" />
+              </div>
+              <button id="btnLock" type="button" class="btn btn-secondary" title="Click to lock controls" hidden>&#x1F513; Lock</button>
+            </div>
+            <label class="checkbox-label" title="During Super Off-Peak, hold battery at current SoC so EV/home loads pull from cheap grid">
+              <input type="checkbox" id="holdSuperOffPeakQuick" /> Hold Battery in Super Off-Peak
+            </label>
             <label class="checkbox-label">
               <input type="checkbox" id="autoControlQuick" /> Live Auto-Control
             </label>
@@ -123,6 +132,7 @@
         </div>
 
         <div class="meta-row"><span>Plan:</span><strong id="touPlanName">--</strong></div>
+        <div class="meta-row"><span>Next Event:</span><strong id="planNextEvent" style="color:var(--cyan);">--</strong></div>
         <div class="meta-row"><span>Active Period:</span><strong id="touActivePeriod">--</strong></div>
         <div class="meta-row"><span>Current Buy / Sell:</span><strong id="touCurrentRates">--</strong></div>
         <div class="meta-row"><span>Active Target SoC:</span><strong id="planTargetSoc">--%</strong></div>
@@ -133,6 +143,11 @@
           <div id="sunrisePin" class="sunrise-pin" title="Sunrise">
             <span class="sunrise-icon-dot">
               <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 18a5 5 0 0 0-10 0"/><line x1="12" y1="2" x2="12" y2="9"/><line x1="4.22" y1="10.22" x2="5.64" y2="11.64"/><line x1="1" y1="18" x2="3" y2="18"/><line x1="21" y1="18" x2="23" y2="18"/><line x1="18.36" y1="11.64" x2="19.78" y2="10.22"/><line x1="23" y1="22" x2="1" y2="22"/><polyline points="8 6 12 2 16 6"/></svg>
+            </span>
+          </div>
+          <div id="nextEventPin" class="next-event-pin" hidden>
+            <span class="next-event-dot">
+              <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
             </span>
           </div>
           <button type="button" id="sunsetPinBtn" class="sunset-pin-btn" title="Click to set Sunset Goal">
@@ -165,6 +180,19 @@
     <section class="card widget-card span-full" data-widget-id="reasoning" draggable="true">
       <h2>Planner Reasoning</h2>
       <ul id="planReasons" class="reasons-list"></ul>
+    </section>
+
+    <section class="card widget-card span-full" data-widget-id="logic" draggable="true">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:0.75rem;flex-wrap:wrap;margin-bottom:0.6rem;">
+        <h2 style="margin:0;">Logic</h2>
+        <div style="display:flex;align-items:center;gap:0.5rem;">
+          <button type="button" id="btnResetDag" class="btn btn-secondary tou-mini-btn">Reset Layout</button>
+          <label class="checkbox-label" style="font-size:0.78rem;">
+            <input type="checkbox" id="toggleLogicChart" checked /> Show Chart
+          </label>
+        </div>
+      </div>
+      <div id="logicFlowchart" class="logic-flow"></div>
     </section>
 
   </main>

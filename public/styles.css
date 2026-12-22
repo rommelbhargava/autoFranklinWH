@@ -126,7 +126,7 @@ body {
 }
 
 .container {
-  max-width: 1320px;
+  max-width: 1360px;
   margin: 1.5rem auto 2.5rem;
   padding: 0 1.25rem;
   display: grid;
@@ -641,6 +641,30 @@ canvas {
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
 }
 
+.next-event-pin[hidden] {
+  display: none;
+}
+
+.next-event-pin {
+  position: absolute;
+  top: -2px;
+  transform: translateX(-50%);
+  z-index: 4;
+}
+
+.next-event-dot {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(19, 25, 36, 0.96);
+  border: 1.5px solid var(--cyan);
+  color: var(--cyan);
+  box-shadow: 0 0 10px rgba(56, 189, 248, 0.55);
+}
+
 .sunset-pin-btn {
   position: absolute;
   top: -4px;
@@ -817,6 +841,71 @@ canvas {
 .btn:disabled {
   opacity: 0.45;
   cursor: not-allowed;
+}
+
+.lock-control-wrap {
+  display: inline-flex;
+  align-items: center;
+}
+
+.slide-unlock-box[hidden] {
+  display: none;
+}
+
+.slide-unlock-box {
+  position: relative;
+  width: 148px;
+  height: 30px;
+  border-radius: 999px;
+  background: rgba(255, 159, 10, 0.14);
+  border: 1px solid rgba(255, 159, 10, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.slide-unlock-text {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--warn);
+  padding-left: 18px;
+  pointer-events: none;
+  user-select: none;
+}
+
+.slide-unlock-range {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: grab;
+}
+
+.slide-unlock-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--warn);
+  border: 2px solid #ffffff;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.45);
+  cursor: grab;
+}
+
+.slide-unlock-range::-moz-range-thumb {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--warn);
+  border: 2px solid #ffffff;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.45);
+  cursor: grab;
 }
 
 /* View 1: Sleek Fill Bars */
@@ -1142,6 +1231,111 @@ canvas {
 @keyframes proj-stripe-flow {
   0% { background-position: 0 0; }
   100% { background-position: 17px 0; }
+}
+
+.logic-flow {
+  position: relative;
+  overflow-x: auto;
+  padding-bottom: 0.25rem;
+}
+
+.dag-canvas {
+  position: relative;
+  width: 980px;
+  height: 310px;
+  margin: 0 auto;
+}
+
+.dag-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.dag-edge {
+  fill: none;
+  stroke: rgba(142, 152, 168, 0.28);
+  stroke-width: 2;
+}
+
+.dag-edge.active {
+  stroke: var(--accent);
+  stroke-width: 2.6;
+}
+
+.dag-edge.active-good {
+  stroke: var(--good);
+  stroke-width: 2.6;
+}
+
+.dag-edge.active-warn {
+  stroke: var(--warn);
+  stroke-width: 2.6;
+}
+
+.dag-edge-label {
+  font-size: 10px;
+  fill: var(--muted);
+  font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+.dag-edge-label.active {
+  fill: var(--text);
+  font-weight: 600;
+}
+
+.dag-node {
+  position: absolute;
+  width: 168px;
+  padding: 0.5rem 0.65rem;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  display: grid;
+  gap: 0.14rem;
+  font-variant-numeric: tabular-nums;
+  z-index: 2;
+  cursor: move;
+  user-select: none;
+  touch-action: none;
+}
+
+.dag-node.active {
+  border-color: var(--accent);
+  background: rgba(10, 132, 255, 0.14);
+  box-shadow: 0 0 12px rgba(10, 132, 255, 0.2);
+}
+
+.dag-node.active-good {
+  border-color: var(--good);
+  background: rgba(48, 209, 88, 0.14);
+  box-shadow: 0 0 12px rgba(48, 209, 88, 0.2);
+}
+
+.dag-node.active-warn {
+  border-color: var(--warn);
+  background: rgba(255, 159, 10, 0.14);
+  box-shadow: 0 0 12px rgba(255, 159, 10, 0.2);
+}
+
+.flow-node-title {
+  font-size: 0.66rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+
+.flow-node-val {
+  font-size: 0.8rem;
+  font-weight: 650;
+  color: var(--text);
+}
+
+.flow-node-sub {
+  font-size: 0.69rem;
+  color: var(--muted);
 }
 
 .battery-meter-fill {

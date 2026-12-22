@@ -7,6 +7,8 @@ let chartHistoryData = null;
 let controlsLocked = localStorage.getItem('controlsLocked') !== 'false';
 let uiTheme = localStorage.getItem('uiTheme') || 'dark';
 let weatherCollapsed = localStorage.getItem('weatherCollapsed') === 'true';
+let showLogicChart = localStorage.getItem('showLogicChart') !== 'false';
+let dagPositions = JSON.parse(localStorage.getItem('dagNodePositions') || '{}');
 
 const SERIES_META = [
   { key: 'load', label: 'Load (kW)', color: '#38bdf8', axis: 'kw', enabled: true },
@@ -42,15 +44,20 @@ function applyTheme() {
 }
 
 function applyLockState() {
+  const slideBox = document.getElementById('slideUnlockBox');
+  const slideRange = document.getElementById('slideUnlockRange');
   const btn = document.getElementById('btnLock');
-  if (btn) {
-    btn.textContent = controlsLocked ? '🔒 Locked' : '🔓 Unlocked';
-    btn.className = `btn ${controlsLocked ? 'btn-warn' : 'btn-secondary'}`;
-  }
+  if (slideBox) slideBox.hidden = !controlsLocked;
+  if (slideRange && controlsLocked) slideRange.value = '0';
+  if (btn) btn.hidden = controlsLocked;
   const sunsetSlider = document.getElementById('sunsetGoalSlider');
   const autoCtrl = document.getElementById('autoControlQuick');
+  const holdCtrl = document.getElementById('holdSuperOffPeakQuick');
+  const predSel = document.getElementById('predictionModeSelect');
   if (sunsetSlider) sunsetSlider.disabled = controlsLocked;
   if (autoCtrl) autoCtrl.disabled = controlsLocked;
+  if (holdCtrl) holdCtrl.disabled = controlsLocked;
+  if (predSel) predSel.disabled = controlsLocked;
   document.querySelectorAll('#touScheduleBars input, #touScheduleBars button').forEach((el) => {
     el.disabled = controlsLocked;
   });
@@ -81,6 +88,8 @@ function populateForm(config) {
 
   const autoEl = document.getElementById('autoControlQuick');
   if (autoEl) autoEl.checked = Boolean(config.policy?.autoControlEnabled);
+  const holdEl = document.getElementById('holdSuperOffPeakQuick');
+  if (holdEl) holdEl.checked = Boolean(config.policy?.holdBatteryInSuperOffPeak);
   const predEl = document.getElementById('predictionModeSelect');
   if (predEl) predEl.value = config.policy?.predictionMode || 'formula';
 }
@@ -299,6 +308,241 @@ function getWeatherSvg(icon) {
   return `<svg viewBox="0 0 48 48" fill="none"><path d="M13 33h21a7 7 0 0 0 .7-14 9 9 0 0 0-17.2 2A6 6 0 0 0 13 33Z" fill="#cbd5e1"/></svg>`;
 }
 
+function renderLogicFlowchart(data) {
+  const container = document.getElementById('logicFlowchart');
+  if (!container) return;
+  container.hidden = !showLogicChart;
+  if (!showLogicChart || !data?.plan) return;
+  const { battery, forecast, schedule, plan, config } = data;
+  const policy = config?.policy || {};
+  const rateKw = Number(policy.maxChargeRateKw ?? 5.0);
+  const capKwh = Number(policy.batteryCapacityKwh ?? 13.6);
+  const curSoc = Number(battery?.soc ?? 0);
+  const targetSoc = Number(plan.activeTargetSoc ?? 0);
+  const kwhNeed = Math.max(0, ((targetSoc - curSoc) / 100) * capKwh);
+  const minsNeed = Math.round((kwhNeed / Math.max(0.5, rateKw)) * 60 + 10);
+
+  let jitText = 'No Target (0%)';
+  if (targetSoc > 0 && plan.windowKey) {
+    const [, endStr] = plan.windowKey.split('-');
+    const [eh, em] = String(endStr || '14:00').split(':').map(Number);
+    const startMins = Math.max(0, (eh || 14) * 60 + (em || 0) - minsNeed);
+    const hh = String(Math.floor(startMins / 60)).padStart(2, '0');
+    const mm = String(startMins % 60).padStart(2, '0');
+    jitText = curSoc < targetSoc ? `Start ${hh}:${mm}` : `Met (${curSoc}%)`;
+  }
+
+  const isSuper = schedule?.currentPeriod?.waveType === 4;
+  const holdEvOn = Boolean(policy.holdBatteryInSuperOffPeak);
+  const isCharging = plan.action === 'CHARGE_FROM_GRID';
+  const isHoldingEv = plan.action === 'HOLD_BATTERY_GRID_LOAD';
+  const isPaused = !plan.plannerActive;
+
+  const baseNodes = [
+    {
+      id: 'guard',
+      x: 10,
+      y: 115,
+      cls: isPaused ? 'active-warn' : 'active-good',
+      title: '1. App Guard',
+      val: 'Self-Cons 5%?',
+      sub: `Now: ${battery?.workModeLabel || '--'}`
+    },
+    {
+      id: 'paused',
+      x: 210,
+      y: 18,
+      cls: isPaused ? 'active-warn' : '',
+      title: 'Paused',
+      val: 'Manual Override',
+      sub: 'No auto changes'
+    },
+    {
+      id: 'window',
+      x: 210,
+      y: 148,
+      cls: !isPaused ? 'active' : '',
+      title: '2. TOU-5 Window',
+      val: plan.windowKey || '--',
+      sub: targetSoc > 0 ? `Target: ${targetSoc}%` : '0% (Discharge)'
+    },
+    {
+      id: 'solar',
+      x: 410,
+      y: 68,
+      cls: !isPaused && targetSoc > 0 ? (plan.willReachSunsetTargetBySolar ? 'active-good' : 'active-warn') : '',
+      title: '3. Solar + Load',
+      val: `Proj ${plan.projectedSunsetSoc}% / ${plan.sunsetTargetSoc}%`,
+      sub: `Load ${battery?.homeLoadKw ?? '--'}kW · Sol ${forecast?.remainingToSunsetKwh ?? '--'}kWh`
+    },
+    {
+      id: 'evhold',
+      x: 410,
+      y: 205,
+      cls: !isPaused && !isCharging && holdEvOn && isSuper ? 'active' : '',
+      title: '4. EV / Super Off-Peak',
+      val: holdEvOn ? (isSuper ? 'Hold Active' : 'Wait Super Off-Pk') : 'Disabled',
+      sub: `Super Off-Peak: ${isSuper ? 'YES' : 'NO'}`
+    },
+    {
+      id: 'jit',
+      x: 610,
+      y: 68,
+      cls: !isPaused && targetSoc > 0 && !plan.willReachSunsetTargetBySolar ? 'active' : '',
+      title: '5. JIT Timing',
+      val: jitText,
+      sub: `${kwhNeed.toFixed(1)} kWh @ ${rateKw} kW`
+    },
+    {
+      id: 'act_charge',
+      x: 805,
+      y: 25,
+      cls: isCharging ? 'active-warn' : '',
+      title: 'Action',
+      val: 'BUY FROM GRID',
+      sub: 'Emergency Backup'
+    },
+    {
+      id: 'act_hold',
+      x: 805,
+      y: 122,
+      cls: isHoldingEv ? 'active' : '',
+      title: 'Action',
+      val: 'HOLD BATTERY',
+      sub: `Reserve ${plan.recommendedReserveSoc ?? Math.ceil(curSoc)}% (EV->Grid)`
+    },
+    {
+      id: 'act_normal',
+      x: 805,
+      y: 218,
+      cls: !isPaused && !isCharging && !isHoldingEv ? 'active-good' : '',
+      title: 'Action',
+      val: plan.action === 'RETURN_TO_NORMAL' ? 'RETURN TO 5%' : 'DISCHARGE / HOLD',
+      sub: 'Self-Consumption 5%'
+    }
+  ];
+
+  const nodes = baseNodes.map((n) => ({
+    ...n,
+    x: dagPositions[n.id]?.x ?? n.x,
+    y: dagPositions[n.id]?.y ?? n.y
+  }));
+
+  const byId = Object.fromEntries(nodes.map((n) => [n.id, n]));
+  const edges = [
+    { from: 'guard', to: 'paused', label: 'No', active: isPaused ? 'active-warn' : '' },
+    { from: 'guard', to: 'window', label: 'Yes', active: !isPaused ? 'active-good' : '' },
+    { from: 'window', to: 'solar', label: 'Target>0', active: !isPaused && targetSoc > 0 ? 'active' : '' },
+    { from: 'window', to: 'evhold', label: 'Discharge', active: !isPaused && (targetSoc === 0 || !isCharging) ? 'active' : '' },
+    { from: 'solar', to: 'jit', label: 'Short', active: !isPaused && targetSoc > 0 && !plan.willReachSunsetTargetBySolar ? 'active-warn' : '' },
+    { from: 'solar', to: 'act_normal', label: 'Solar OK', active: !isPaused && targetSoc > 0 && plan.willReachSunsetTargetBySolar ? 'active-good' : '' },
+    { from: 'jit', to: 'act_charge', label: 'Now>=JIT', active: isCharging ? 'active-warn' : '' },
+    { from: 'jit', to: 'evhold', label: 'Wait', active: !isPaused && targetSoc > 0 && !isCharging && !plan.willReachSunsetTargetBySolar ? 'active' : '' },
+    { from: 'evhold', to: 'act_hold', label: 'Hold EV', active: isHoldingEv ? 'active' : '' },
+    { from: 'evhold', to: 'act_normal', label: 'Normal', active: !isPaused && !isCharging && !isHoldingEv ? 'active-good' : '' }
+  ];
+
+  const w = 168;
+  const h = 68;
+  const pathsSvg = edges
+    .map((e) => {
+      const a = byId[e.from];
+      const b = byId[e.to];
+      const x1 = a.x + w;
+      const y1 = a.y + h / 2;
+      const x2 = b.x;
+      const y2 = b.y + h / 2;
+      const dx = Math.max(30, Math.abs(x2 - x1) * 0.55);
+      const d = `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
+      const lx = (x1 + x2) / 2;
+      const ly = (y1 + y2) / 2 - 5;
+      const marker = e.active === 'active-good' ? 'url(#arr-good)' : e.active === 'active-warn' ? 'url(#arr-warn)' : e.active ? 'url(#arr-act)' : 'url(#arr)';
+      return `<path d="${d}" class="dag-edge ${e.active}" marker-end="${marker}"/>` +
+        `<text x="${lx}" y="${ly}" text-anchor="middle" class="dag-edge-label ${e.active ? 'active' : ''}">${e.label}</text>`;
+    })
+    .join('');
+
+  const nodesHtml = nodes
+    .map(
+      (n) =>
+        `<div class="dag-node ${n.cls}" data-node-id="${n.id}" style="left:${n.x}px;top:${n.y}px;">
+          <span class="flow-node-title">${n.title}</span>
+          <strong class="flow-node-val">${n.val}</strong>
+          <span class="flow-node-sub">${n.sub}</span>
+        </div>`
+    )
+    .join('');
+
+  container.innerHTML = `
+    <div class="dag-canvas" id="dagCanvas">
+      <svg class="dag-svg" viewBox="0 0 980 310">
+        <defs>
+          <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M 0 1 L 10 5 L 0 9 z" fill="rgba(142,152,168,0.45)"/></marker>
+          <marker id="arr-act" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M 0 1 L 10 5 L 0 9 z" fill="#0a84ff"/></marker>
+          <marker id="arr-good" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M 0 1 L 10 5 L 0 9 z" fill="#30d158"/></marker>
+          <marker id="arr-warn" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M 0 1 L 10 5 L 0 9 z" fill="#ff9f0a"/></marker>
+        </defs>
+        <g id="dagEdgesGroup">${pathsSvg}</g>
+      </svg>
+      ${nodesHtml}
+    </div>
+  `;
+
+  const redrawEdges = () => {
+    const g = document.getElementById('dagEdgesGroup');
+    if (!g) return;
+    g.innerHTML = edges
+      .map((e) => {
+        const a = byId[e.from];
+        const b = byId[e.to];
+        const x1 = a.x + w;
+        const y1 = a.y + h / 2;
+        const x2 = b.x;
+        const y2 = b.y + h / 2;
+        const dx = Math.max(30, Math.abs(x2 - x1) * 0.55);
+        const d = `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
+        const lx = (x1 + x2) / 2;
+        const ly = (y1 + y2) / 2 - 5;
+        const marker = e.active === 'active-good' ? 'url(#arr-good)' : e.active === 'active-warn' ? 'url(#arr-warn)' : e.active ? 'url(#arr-act)' : 'url(#arr)';
+        return `<path d="${d}" class="dag-edge ${e.active}" marker-end="${marker}"/>` +
+          `<text x="${lx}" y="${ly}" text-anchor="middle" class="dag-edge-label ${e.active ? 'active' : ''}">${e.label}</text>`;
+      })
+      .join('');
+  };
+
+  container.querySelectorAll('.dag-node').forEach((el) => {
+    el.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      const id = el.dataset.nodeId;
+      const startX = e.clientX;
+      const startY = e.clientY;
+      const origX = byId[id].x;
+      const origY = byId[id].y;
+      el.setPointerCapture(e.pointerId);
+
+      const onMove = (mv) => {
+        const nx = Math.max(0, Math.min(980 - w, Math.round(origX + (mv.clientX - startX))));
+        const ny = Math.max(0, Math.min(310 - h, Math.round(origY + (mv.clientY - startY))));
+        byId[id].x = nx;
+        byId[id].y = ny;
+        el.style.left = `${nx}px`;
+        el.style.top = `${ny}px`;
+        redrawEdges();
+      };
+
+      const onUp = () => {
+        el.removeEventListener('pointermove', onMove);
+        el.removeEventListener('pointerup', onUp);
+        dagPositions[id] = { x: byId[id].x, y: byId[id].y };
+        localStorage.setItem('dagNodePositions', JSON.stringify(dagPositions));
+      };
+
+      el.addEventListener('pointermove', onMove);
+      el.addEventListener('pointerup', onUp);
+    });
+  });
+}
+
 function renderStatus(data) {
   const { battery, schedule, forecast, plan, config, logs } = data;
 
@@ -405,6 +649,8 @@ function renderStatus(data) {
     document.getElementById('sunsetGoal').textContent = `${plan.sunsetTargetSoc}%`;
     document.getElementById('planAction').textContent = plan.action.replace(/_/g, ' ');
     document.getElementById('planTargetSoc').textContent = `${plan.activeTargetSoc}%`;
+    const nextEl = document.getElementById('planNextEvent');
+    if (nextEl) nextEl.textContent = plan.nextEvent || '--';
 
     const projFill = document.getElementById('batteryProjFill');
     const projText = document.getElementById('batteryProjText');
@@ -477,6 +723,7 @@ function renderStatus(data) {
   }
 
   renderCharts(data);
+  renderLogicFlowchart(data);
 }
 
 function renderTouSchedule(schedule, config) {
@@ -625,6 +872,19 @@ function renderTouSchedule(schedule, config) {
     sunsetBtn.style.left = `${Math.min(94, Math.max(6, sunsetPct))}%`;
     sunsetBtn.title = `Sunset at ${sunsetStr} — click to set Sunset Goal`;
   }
+
+  const nextPin = document.getElementById('nextEventPin');
+  if (nextPin) {
+    const evtTime = latestPlan?.nextEventTime;
+    if (evtTime) {
+      const evtPct = (toMins(evtTime) / 1440) * 100;
+      nextPin.hidden = false;
+      nextPin.style.left = `${Math.min(96, Math.max(4, evtPct))}%`;
+      nextPin.title = `Next Event (${evtTime}): ${latestPlan.nextEvent}`;
+    } else {
+      nextPin.hidden = true;
+    }
+  }
   applyLockState();
 }
 
@@ -681,6 +941,12 @@ document.addEventListener('click', (e) => {
 document.getElementById('autoControlQuick').addEventListener('change', (e) => {
   savePolicyUpdate((cfg) => {
     cfg.policy.autoControlEnabled = e.target.checked;
+  });
+});
+
+document.getElementById('holdSuperOffPeakQuick').addEventListener('change', (e) => {
+  savePolicyUpdate((cfg) => {
+    cfg.policy.holdBatteryInSuperOffPeak = e.target.checked;
   });
 });
 
@@ -800,9 +1066,22 @@ window.addEventListener('resize', () => {
   drawUnifiedChart();
 });
 
+const slideUnlockRange = document.getElementById('slideUnlockRange');
+if (slideUnlockRange) {
+  slideUnlockRange.addEventListener('change', () => {
+    if (Number(slideUnlockRange.value) >= 90) {
+      controlsLocked = false;
+      localStorage.setItem('controlsLocked', 'false');
+      applyLockState();
+    } else {
+      slideUnlockRange.value = '0';
+    }
+  });
+}
+
 document.getElementById('btnLock').addEventListener('click', () => {
-  controlsLocked = !controlsLocked;
-  localStorage.setItem('controlsLocked', String(controlsLocked));
+  controlsLocked = true;
+  localStorage.setItem('controlsLocked', 'true');
   applyLockState();
 });
 
@@ -842,7 +1121,7 @@ function initMovableWidgets() {
 
   grid.querySelectorAll('.widget-card').forEach((card) => {
     card.addEventListener('dragstart', (e) => {
-      if (e.target.closest('input, button, select, summary, canvas')) {
+      if (e.target.closest('input, button, select, summary, canvas, .dag-node')) {
         e.preventDefault();
         return;
       }
@@ -885,6 +1164,23 @@ function initMovableWidgets() {
     });
   });
 }
+
+const toggleLogicChart = document.getElementById('toggleLogicChart');
+if (toggleLogicChart) {
+  toggleLogicChart.checked = showLogicChart;
+  toggleLogicChart.addEventListener('change', () => {
+    showLogicChart = toggleLogicChart.checked;
+    localStorage.setItem('showLogicChart', String(showLogicChart));
+    if (latestPlan) refresh();
+    else document.getElementById('logicFlowchart').hidden = !showLogicChart;
+  });
+}
+
+document.getElementById('btnResetDag').addEventListener('click', () => {
+  dagPositions = {};
+  localStorage.removeItem('dagNodePositions');
+  refresh();
+});
 
 initMovableWidgets();
 applyWeatherCollapse();
