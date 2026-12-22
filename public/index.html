@@ -132,6 +132,7 @@
         </div>
 
         <div class="meta-row"><span>Plan:</span><strong id="touPlanName">--</strong></div>
+        <div id="evDrainBanner" class="ev-drain-banner" hidden></div>
         <div class="meta-row"><span>Next Event:</span><strong id="planNextEvent" style="color:var(--cyan);">--</strong></div>
         <div class="meta-row"><span>Active Period:</span><strong id="touActivePeriod">--</strong></div>
         <div class="meta-row"><span>Current Buy / Sell:</span><strong id="touCurrentRates">--</strong></div>
@@ -186,6 +187,7 @@
       <div style="display:flex;justify-content:space-between;align-items:center;gap:0.75rem;flex-wrap:wrap;margin-bottom:0.6rem;">
         <h2 style="margin:0;">Logic</h2>
         <div style="display:flex;align-items:center;gap:0.5rem;">
+          <button type="button" id="btnSimulate" class="btn btn-secondary tou-mini-btn">Simulate</button>
           <button type="button" id="btnResetDag" class="btn btn-secondary tou-mini-btn">Reset Layout</button>
           <label class="checkbox-label" style="font-size:0.78rem;">
             <input type="checkbox" id="toggleLogicChart" checked /> Show Chart
@@ -215,6 +217,59 @@
       </div>
       <div id="chartToggles" class="chart-toggles"></div>
       <canvas id="unifiedChart" height="290"></canvas>
+    </div>
+  </div>
+
+  <div id="simulateModal" class="modal-backdrop" hidden>
+    <div class="modal-sheet card" role="dialog" aria-modal="true" aria-labelledby="simTitle">
+      <div class="modal-header">
+        <h2 id="simTitle" style="margin:0;">Scenario Simulator (Dry-Run)</h2>
+        <button type="button" id="btnCloseSimulate" class="btn btn-secondary">Close</button>
+      </div>
+      <div class="settings-grid">
+        <fieldset>
+          <legend>Inputs</legend>
+          <label>Time of Day (HH:MM)
+            <input type="text" id="simTime" value="11:30" />
+          </label>
+          <label>Battery SoC: <strong id="simSocLabel">25%</strong>
+            <input type="range" min="5" max="100" value="25" id="simSoc" class="apple-slider tier-super" />
+          </label>
+          <label class="checkbox-label">
+            <input type="checkbox" id="simEvPlugged" /> Plug In EV (7.5 kW Home Load)
+          </label>
+          <label>Weather &amp; Solar Forecast
+            <select id="simWeather">
+              <option value="sunny">Sunny (Clear Sky)</option>
+              <option value="partly">Partly Cloudy (60%)</option>
+              <option value="cloudy">Cloudy / Overcast (28%)</option>
+              <option value="rainy">Rainy (12%)</option>
+            </select>
+          </label>
+          <label>FranklinWH App Mode
+            <select id="simMode">
+              <option value="2:5">Self-Consumption (5% reserve)</option>
+              <option value="2:30">Self-Consumption (30% manual)</option>
+              <option value="1:5">Time of Use (TOU)</option>
+            </select>
+          </label>
+          <button type="button" id="btnRunSim" class="btn btn-primary">Run Simulation</button>
+        </fieldset>
+
+        <fieldset>
+          <legend>Simulated Outcome</legend>
+          <div class="meta-row"><span>Battery / Target SoC:</span><strong id="simOutSocTarget">--</strong></div>
+          <div class="meta-row"><span>Will Buy Power?:</span><strong id="simOutWillBuy">--</strong></div>
+          <div class="meta-row"><span>Action:</span><strong id="simOutAction">--</strong></div>
+          <div class="meta-row"><span>Matched Rule:</span><strong id="simOutRule">--</strong></div>
+          <div class="meta-row"><span>Next Event:</span><strong id="simOutNext" style="color:var(--cyan);">--</strong></div>
+          <div class="meta-row"><span>EV Auto-Detected:</span><strong id="simOutEv">--</strong></div>
+          <div class="meta-row"><span>Proj. Sunset / Solar:</span><strong id="simOutSunset">--</strong></div>
+          <div class="meta-row"><span>Tentative Grid Buy:</span><strong id="simOutBuy">--</strong></div>
+          <div id="simOutAlert" class="ev-drain-banner" hidden></div>
+          <ul id="simOutReasons" class="reasons-list" style="margin-top:0.5rem;"></ul>
+        </fieldset>
+      </div>
     </div>
   </div>
 

@@ -333,7 +333,7 @@ function renderLogicFlowchart(data) {
   }
 
   const isSuper = schedule?.currentPeriod?.waveType === 4;
-  const holdEvOn = Boolean(policy.holdBatteryInSuperOffPeak);
+  const holdEvOn = Boolean(policy.holdBatteryInSuperOffPeak) || Boolean(plan.evDetected);
   const isCharging = plan.action === 'CHARGE_FROM_GRID';
   const isHoldingEv = plan.action === 'HOLD_BATTERY_GRID_LOAD';
   const isPaused = !plan.plannerActive;
@@ -381,8 +381,8 @@ function renderLogicFlowchart(data) {
       y: 205,
       cls: !isPaused && !isCharging && holdEvOn && isSuper ? 'active' : '',
       title: '4. EV / Super Off-Peak',
-      val: holdEvOn ? (isSuper ? 'Hold Active' : 'Wait Super Off-Pk') : 'Disabled',
-      sub: `Super Off-Peak: ${isSuper ? 'YES' : 'NO'}`
+      val: plan.evDetected ? 'EV Auto-Detected' : (holdEvOn ? (isSuper ? 'Hold Active' : 'Wait Super Off-Pk') : 'Disabled'),
+      sub: `Load ${battery?.homeLoadKw ?? '--'}kW · Super Off-Pk: ${isSuper ? 'YES' : 'NO'}`
     },
     {
       id: 'jit',
@@ -651,6 +651,16 @@ function renderStatus(data) {
     document.getElementById('planTargetSoc').textContent = `${plan.activeTargetSoc}%`;
     const nextEl = document.getElementById('planNextEvent');
     if (nextEl) nextEl.textContent = plan.nextEvent || '--';
+
+    const drainBanner = document.getElementById('evDrainBanner');
+    if (drainBanner) {
+      if (plan.evDrainAlert) {
+        drainBanner.hidden = false;
+        drainBanner.textContent = `⚡ ${plan.evDrainAlert}`;
+      } else {
+        drainBanner.hidden = true;
+      }
+    }
 
     const projFill = document.getElementById('batteryProjFill');
     const projText = document.getElementById('batteryProjText');
@@ -1022,6 +1032,82 @@ document.getElementById('btnNextDay').addEventListener('click', () => {
 const settingsModal = document.getElementById('settingsModal');
 const logsModal = document.getElementById('logsModal');
 const historyModal = document.getElementById('historyModal');
+const simulateModal = document.getElementById('simulateModal');
+
+async function runSimulation() {
+  const [workMode, reserveSoc] = String(document.getElementById('simMode').value || '2:5').split(':').map(Number);
+  const res = await fetch('/api/simulate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      time: document.getElementById('simTime').value,
+      soc: Number(document.getElementById('simSoc').value),
+      evPluggedIn: document.getElementById('simEvPlugged').checked,
+      weatherType: document.getElementById('simWeather').value,
+      workMode,
+      reserveSoc
+    })
+  });
+  const data = await res.json();
+  if (!data.ok) return;
+  const { battery, plan, forecast } = data;
+  document.getElementById('simOutSocTarget').textContent = `${battery.soc}% → ${plan.activeTargetSoc}% (Sunset ${plan.sunsetTargetSoc}%)`;
+  const buyCost = Number(plan.tentativeBuyCost ?? 0).toFixed(2);
+  const buyKwh = Number(plan.tentativeBuyKwh ?? 0).toFixed(1);
+  const willBuyEl = document.getElementById('simOutWillBuy');
+  if (plan.action === 'CHARGE_FROM_GRID') {
+    willBuyEl.textContent = `YES — Buying Now (~$${buyCost} / ${buyKwh} kWh)`;
+    willBuyEl.style.color = 'var(--warn)';
+  } else if (Number(plan.tentativeBuyKwh ?? 0) > 0 || (plan.nextEventTime && plan.nextEventShort?.startsWith('Buy'))) {
+    willBuyEl.textContent = `YES — At ${plan.nextEventTime || 'JIT'} (~$${buyCost} / ${buyKwh} kWh)`;
+    willBuyEl.style.color = 'var(--cyan)';
+  } else {
+    willBuyEl.textContent = 'NO — No Grid Buy Needed';
+    willBuyEl.style.color = 'var(--good)';
+  }
+  document.getElementById('simOutAction').textContent = plan.action.replace(/_/g, ' ');
+  document.getElementById('simOutRule').textContent = plan.matchedRule || '--';
+  document.getElementById('simOutNext').textContent = plan.nextEvent || '--';
+  document.getElementById('simOutEv').textContent = plan.evDetected ? 'YES (>=3 kW)' : 'NO';
+  document.getElementById('simOutSunset').textContent = `${plan.projectedSunsetSoc}% (${forecast.remainingToSunsetKwh} kWh)`;
+  document.getElementById('simOutBuy').textContent = `~$${Number(plan.tentativeBuyCost ?? 0).toFixed(2)} (${Number(plan.tentativeBuyKwh ?? 0).toFixed(1)} kWh)`;
+
+  const alertEl = document.getElementById('simOutAlert');
+  if (plan.evDrainAlert) {
+    alertEl.hidden = false;
+    alertEl.textContent = `⚡ ${plan.evDrainAlert}`;
+  } else {
+    alertEl.hidden = true;
+  }
+
+  const list = document.getElementById('simOutReasons');
+  list.innerHTML = '';
+  for (const r of plan.reasons || []) {
+    const li = document.createElement('li');
+    li.textContent = r;
+    list.appendChild(li);
+  }
+}
+
+document.getElementById('btnSimulate').addEventListener('click', () => {
+  simulateModal.hidden = false;
+  runSimulation();
+});
+document.getElementById('btnCloseSimulate').addEventListener('click', () => {
+  simulateModal.hidden = true;
+});
+simulateModal.addEventListener('click', (e) => {
+  if (e.target === simulateModal) simulateModal.hidden = true;
+});
+document.getElementById('btnRunSim').addEventListener('click', runSimulation);
+document.getElementById('simSoc').addEventListener('input', (e) => {
+  const v = e.target.value;
+  e.target.style.setProperty('--val', `${v}%`);
+  document.getElementById('simSocLabel').textContent = `${v}%`;
+});
+for (const id of ['simSoc', 'simEvPlugged', 'simWeather', 'simMode']) {
+  document.getElementById(id).addEventListener('change', runSimulation);
+}
 
 document.getElementById('btnHistory').addEventListener('click', () => {
   historyModal.hidden = false;
@@ -1059,6 +1145,7 @@ document.addEventListener('keydown', (e) => {
     settingsModal.hidden = true;
     logsModal.hidden = true;
     historyModal.hidden = true;
+    simulateModal.hidden = true;
   }
 });
 
@@ -1121,6 +1208,11 @@ document.getElementById('btnResetDag').addEventListener('click', () => {
   localStorage.removeItem('dagNodePositions');
   refresh();
 });
+
+if (window.location.hash === '#simulate') {
+  simulateModal.hidden = false;
+  runSimulation();
+}
 
 applyWeatherCollapse();
 applyTheme();

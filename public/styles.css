@@ -261,6 +261,21 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+.ev-drain-banner[hidden] {
+  display: none;
+}
+
+.ev-drain-banner {
+  margin: 0.45rem 0;
+  padding: 0.48rem 0.75rem;
+  border-radius: 10px;
+  background: rgba(48, 209, 88, 0.14);
+  border: 1px solid rgba(48, 209, 88, 0.4);
+  color: var(--good);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
 .btn-group {
   display: flex;
   gap: 0.45rem;
