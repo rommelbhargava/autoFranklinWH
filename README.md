@@ -28,6 +28,11 @@ Configure per-window grid charging targets (**Auto** forecast or **Manual %**) a
 
 ![Schedule & Window Targets](docs/screenshots/schedule-targets.png)
 
+### Interactive Logic Flowchart
+Inspect the live decision flow from App Guard through TOU-5 Window, Solar + Load, Super Off-Peak EV Hold, and Just-In-Time (JIT) charging:
+
+![Logic Flowchart](docs/screenshots/logic-dag.png)
+
 ### 5-Minute Energy & Battery History
 Compare today's and yesterday's load, solar generation, grid purchases, battery SoC, and projected SoC curve:
 
