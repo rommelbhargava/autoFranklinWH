@@ -8,6 +8,9 @@ import { loadConfig, saveConfig, sanitizeConfigForClient } from './config.js';
 import { FranklinWHClient, WORK_MODES, WORK_MODE_LABELS } from './franklinwh.js';
 import { getSolarForecast } from './forecast.js';
 import { evaluateChargingPlan, buildForecastedChargingCurve } from './planner.js';
+import { recordTrainingSample, getDatasetStats } from './collector.js';
+import { backfillTrainingData } from './backfill.js';
+import { trainModels, loadTrainedModel } from './trainer.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, '..', 'public');
@@ -27,6 +30,7 @@ const state = {
   schedule: null,
   forecast: null,
   plan: null,
+  mlModel: null,
   todayHistory: null,
   yesterdayHistory: null,
   forecastCurve: null,
@@ -72,15 +76,28 @@ export async function runEvaluationCycle(trigger = 'scheduler') {
       state.plannerOwnsCharge = false;
     }
 
+    if (!state.mlModel) {
+      state.mlModel = await loadTrainedModel().catch(() => null);
+    }
+
     const plan = evaluateChargingPlan({
       battery,
       forecast,
       schedule,
       config,
+      mlModel: state.mlModel,
       plannerOwnsCharge: state.plannerOwnsCharge,
       now
     });
-    const forecastCurve = buildForecastedChargingCurve({ battery, forecast, schedule, plan, config, now });
+    const forecastCurve = buildForecastedChargingCurve({
+      battery,
+      forecast,
+      schedule,
+      plan,
+      config,
+      mlModel: state.mlModel,
+      now
+    });
     const tentativeBuyKwh = Number(
       forecastCurve.reduce((sum, p) => sum + Number(p.suggestedGridKw || 0), 0).toFixed(2)
     );
@@ -97,6 +114,10 @@ export async function runEvaluationCycle(trigger = 'scheduler') {
     state.todayHistory = todayHistory;
     state.yesterdayHistory = yesterdayHistory;
     state.forecastCurve = forecastCurve;
+
+    await recordTrainingSample({ battery, forecast, schedule, plan, now }).catch((e) => {
+      addLog('error', `Dataset record failed: ${e.message}`);
+    });
 
     if (plan.modeChangeNeeded) {
       const modeTargetSoc =
@@ -204,12 +225,50 @@ async function handleRequest(req, res) {
       });
     }
 
+    if (req.method === 'GET' && pathname === '/api/dataset') {
+      return sendJson(res, 200, {
+        ...(await getDatasetStats()),
+        model: state.mlModel
+          ? {
+              trainedAt: state.mlModel.trainedAt,
+              sampleCount: state.mlModel.sampleCount,
+              loadMaeKw: state.mlModel.loadMaeKw,
+              solarMaeKw: state.mlModel.solarMaeKw
+            }
+          : null
+      });
+    }
+
+    if (req.method === 'POST' && pathname === '/api/ml/backfill') {
+      const body = await readJsonBody(req).catch(() => ({}));
+      const days = Math.min(90, Math.max(1, Number(body.days || 30)));
+      const result = await backfillTrainingData({ client, config: state.config, days });
+      addLog('info', `Backfilled ${result.addedSamples} hourly samples (${result.range}).`);
+      return sendJson(res, 200, result);
+    }
+
+    if (req.method === 'POST' && pathname === '/api/ml/train') {
+      const model = await trainModels();
+      state.mlModel = model;
+      addLog('action', `Trained ML model on ${model.sampleCount} samples (Load MAE ${model.loadMaeKw} kW, Solar MAE ${model.solarMaeKw} kW).`);
+      await runEvaluationCycle('ml-train');
+      return sendJson(res, 200, { ok: true, model });
+    }
+
     if (req.method === 'GET' && pathname === '/api/status') {
       return sendJson(res, 200, {
         battery: state.battery,
         schedule: state.schedule,
         forecast: state.forecast,
         plan: state.plan,
+        mlModel: state.mlModel
+          ? {
+              trainedAt: state.mlModel.trainedAt,
+              sampleCount: state.mlModel.sampleCount,
+              loadMaeKw: state.mlModel.loadMaeKw,
+              solarMaeKw: state.mlModel.solarMaeKw
+            }
+          : null,
         todayHistory: state.todayHistory,
         yesterdayHistory: state.yesterdayHistory,
         forecastCurve: state.forecastCurve,

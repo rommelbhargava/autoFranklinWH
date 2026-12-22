@@ -27,6 +27,7 @@ export const DEFAULT_CONFIG = {
   },
   policy: {
     autoControlEnabled: false, // false = dry-run, true = live mode switching
+    predictionMode: 'formula', // 'formula' | 'ml'
     batteryCapacityKwh: 13.6,
     maxChargeRateKw: 5.0,
     avgDaytimeLoadKw: 0.8,

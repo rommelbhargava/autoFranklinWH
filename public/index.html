@@ -111,6 +111,10 @@
           </div>
           <div class="planner-quick-controls">
             <span id="tentativeBuyBadge" class="badge badge-buy" title="Estimated grid purchase for the rest of today">Est. Buy: ~$0.00 (0.0 kWh)</span>
+            <select id="predictionModeSelect" class="btn btn-secondary" title="Prediction Mode" style="padding:0.35rem 0.6rem;font-size:0.78rem;">
+              <option value="formula">Formula</option>
+              <option value="ml">ML Model</option>
+            </select>
             <button id="btnLock" type="button" class="btn btn-warn" title="Lock/Unlock sliders and controls">&#x1F512; Locked</button>
             <label class="checkbox-label">
               <input type="checkbox" id="autoControlQuick" /> Live Auto-Control
@@ -249,6 +253,9 @@
 
         <div class="form-footer">
           <button type="submit" class="btn btn-primary">Save Settings &amp; Re-Evaluate</button>
+          <button type="button" id="btnBackfill" class="btn btn-secondary">Backfill 30 Days</button>
+          <button type="button" id="btnTrainModel" class="btn btn-secondary">Train ML Model</button>
+          <span id="mlStatusMsg" class="subtitle"></span>
           <span id="saveMessage" class="save-msg"></span>
         </div>
       </form>

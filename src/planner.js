@@ -1,4 +1,5 @@
 import { WORK_MODES } from './franklinwh.js';
+import { predictWithModel } from './trainer.js';
 
 export function parseTimeToMinutes(hhmm) {
   const [h, m] = String(hhmm || '00:00').split(':').map(Number);
@@ -59,6 +60,7 @@ export function evaluateChargingPlan({
   forecast,
   schedule,
   config,
+  mlModel = null,
   plannerOwnsCharge = false,
   now = new Date()
 }) {
@@ -68,6 +70,8 @@ export function evaluateChargingPlan({
   const avgLoadKw = Number(policy.avgDaytimeLoadKw ?? 0.8);
   const sunsetTargetSoc = Number(policy.sunsetTargetSoc ?? 80);
   const windowRules = policy.windowRules || {};
+  const useMl = policy.predictionMode === 'ml' && Boolean(mlModel?.loadWeights);
+  const predictionModeUsed = useMl ? 'ml' : 'formula';
 
   const currentSoc = Number(battery?.soc ?? 0);
   const currentWorkMode = Number(battery?.workMode ?? WORK_MODES.SELF_CONSUMPTION);
@@ -84,10 +88,41 @@ export function evaluateChargingPlan({
   const hoursAfterTwoPm = Math.max(0, (sunsetMinutes - 14 * 60) / 60);
 
   const forecastAvailable = Boolean(forecast?.ok);
-  const remainingSolarKwh = Number(forecast?.remainingToSunsetKwh ?? 0);
-  const afterTwoPmSolarKwh = Number(forecast?.afterTwoPmToSunsetKwh ?? 0);
-  const netSolarSurplusKwh = Math.max(0, remainingSolarKwh - hoursUntilSunset * avgLoadKw);
-  const netSolarAfterTwoPmKwh = Math.max(0, afterTwoPmSolarKwh - hoursAfterTwoPm * avgLoadKw);
+  const sunsetHour = Math.ceil(sunsetMinutes / 60);
+  const currentHour = now.getHours();
+  const tempF = forecast?.weather?.tempF ?? 65;
+  const cloudPct = forecast?.weather?.cloudPct ?? forecast?.todayCloudCoverPct ?? 25;
+  const dayOfWeek = now.getDay();
+
+  let remainingSolarKwh = Number(forecast?.remainingToSunsetKwh ?? 0);
+  let afterTwoPmSolarKwh = Number(forecast?.afterTwoPmToSunsetKwh ?? 0);
+  let expectedLoadToSunsetKwh = hoursUntilSunset * avgLoadKw;
+  let expectedLoadAfterTwoPmKwh = hoursAfterTwoPm * avgLoadKw;
+
+  if (useMl && forecastAvailable && Array.isArray(forecast?.hourlySolarKw)) {
+    remainingSolarKwh = 0;
+    afterTwoPmSolarKwh = 0;
+    expectedLoadToSunsetKwh = 0;
+    expectedLoadAfterTwoPmKwh = 0;
+    for (let h = currentHour; h < sunsetHour && h < 24; h++) {
+      const pred = predictWithModel(mlModel, {
+        hour: h,
+        dayOfWeek,
+        tempF,
+        formulaSolarKw: Number(forecast.hourlySolarKw[h] || 0),
+        cloudPct
+      });
+      remainingSolarKwh += pred.predictedSolarKw;
+      expectedLoadToSunsetKwh += pred.predictedLoadKw;
+      if (h >= 14) {
+        afterTwoPmSolarKwh += pred.predictedSolarKw;
+        expectedLoadAfterTwoPmKwh += pred.predictedLoadKw;
+      }
+    }
+  }
+
+  const netSolarSurplusKwh = Math.max(0, remainingSolarKwh - expectedLoadToSunsetKwh);
+  const netSolarAfterTwoPmKwh = Math.max(0, afterTwoPmSolarKwh - expectedLoadAfterTwoPmKwh);
   const solarGainAfterTwoPmPct = (netSolarAfterTwoPmKwh / capacityKwh) * 100;
 
   const autoMiddayTargetSoc = forecastAvailable
@@ -98,6 +133,10 @@ export function evaluateChargingPlan({
     100,
     Number((currentSoc + (netSolarSurplusKwh / capacityKwh) * 100).toFixed(1))
   );
+  const kwhToFull = Math.max(0, ((100 - currentSoc) / 100) * capacityKwh);
+  const projectedSurplusKwh = forecastAvailable
+    ? Number(Math.max(0, netSolarSurplusKwh - kwhToFull).toFixed(2))
+    : 0;
   const willReachSunsetTargetBySolar = forecastAvailable && projectedSunsetSoc >= sunsetTargetSoc;
 
   const periods = schedule?.periods?.length ? schedule.periods : FALLBACK_PERIODS;
@@ -201,6 +240,7 @@ export function evaluateChargingPlan({
   return {
     evaluatedAt: now.toISOString(),
     plannerActive,
+    predictionModeUsed,
     phase,
     windowKey,
     activeTargetSoc,
@@ -208,6 +248,7 @@ export function evaluateChargingPlan({
     sunsetTargetSoc,
     currentSoc,
     projectedSunsetSoc,
+    projectedSurplusKwh,
     willReachSunsetTargetBySolar,
     action,
     recommendedWorkMode,
@@ -220,7 +261,7 @@ export function evaluateChargingPlan({
 /**
  * Generates a 24-hour forecasted SoC & suggested grid-charging curve for today.
  */
-export function buildForecastedChargingCurve({ battery, forecast, schedule, plan, config, now = new Date() }) {
+export function buildForecastedChargingCurve({ battery, forecast, schedule, plan, config, mlModel = null, now = new Date() }) {
   const policy = config.policy || {};
   const capacityKwh = Number(policy.batteryCapacityKwh ?? 13.6);
   const maxChargeRateKw = Number(policy.maxChargeRateKw ?? 5.0);
@@ -228,6 +269,7 @@ export function buildForecastedChargingCurve({ battery, forecast, schedule, plan
   const sunsetTargetSoc = Number(policy.sunsetTargetSoc ?? 80);
   const windowRules = policy.windowRules || {};
   const periods = schedule?.periods?.length ? schedule.periods : FALLBACK_PERIODS;
+  const useMl = policy.predictionMode === 'ml' && Boolean(mlModel?.loadWeights);
 
   const hourlySolar = forecast?.hourlySolarKw || Array(24).fill(0);
   const currentHour = now.getHours();
@@ -240,8 +282,20 @@ export function buildForecastedChargingCurve({ battery, forecast, schedule, plan
       continue;
     }
 
-    const solarKw = Number(hourlySolar[hour] || 0);
-    const loadKw = hour >= 16 && hour <= 21 ? avgLoadKw * 1.4 : avgLoadKw;
+    const rawSolarKw = Number(hourlySolar[hour] || 0);
+    let solarKw = rawSolarKw;
+    let loadKw = hour >= 16 && hour <= 21 ? avgLoadKw * 1.4 : avgLoadKw;
+    if (useMl) {
+      const pred = predictWithModel(mlModel, {
+        hour,
+        dayOfWeek: now.getDay(),
+        tempF: forecast?.weather?.tempF ?? 65,
+        formulaSolarKw: rawSolarKw,
+        cloudPct: forecast?.weather?.cloudPct ?? forecast?.todayCloudCoverPct ?? 25
+      });
+      solarKw = pred.predictedSolarKw;
+      loadKw = pred.predictedLoadKw;
+    }
     const simTime = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hour, 30);
     const period = periods.find((p) => isTimeInWindow(simTime, p.start, p.end));
     const rule = period ? windowRules[`${period.start}-${period.end}`] : null;

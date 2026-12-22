@@ -81,6 +81,8 @@ function populateForm(config) {
 
   const autoEl = document.getElementById('autoControlQuick');
   if (autoEl) autoEl.checked = Boolean(config.policy?.autoControlEnabled);
+  const predEl = document.getElementById('predictionModeSelect');
+  if (predEl) predEl.value = config.policy?.predictionMode || 'formula';
 }
 
 async function savePolicyUpdate(mutator) {
@@ -421,10 +423,13 @@ function renderStatus(data) {
     }
     const buyKwh = Number(plan.tentativeBuyKwh ?? 0);
     const buyCost = Number(plan.tentativeBuyCost ?? 0).toFixed(2);
+    const surplusKwh = Number(plan.projectedSurplusKwh ?? 0);
     const buyTag =
       buyKwh > 0
         ? `· Will Buy (~$${buyCost} / ${buyKwh.toFixed(1)} kWh)`
-        : '· No Need to Buy Power';
+        : surplusKwh > 0.1
+          ? `· No Need to Buy Power · Surplus ~${surplusKwh.toFixed(1)} kWh`
+          : '· No Need to Buy Power';
 
     if (projText) {
       const baseText =
@@ -462,6 +467,13 @@ function renderStatus(data) {
     const li = document.createElement('li');
     li.textContent = `[${new Date(item.ts).toLocaleTimeString()}] [${item.level.toUpperCase()}] ${item.message}`;
     logList.appendChild(li);
+  }
+
+  const mlMsg = document.getElementById('mlStatusMsg');
+  if (mlMsg) {
+    mlMsg.textContent = data.mlModel
+      ? `ML: ${data.mlModel.sampleCount} samples · Load MAE ${data.mlModel.loadMaeKw}kW · Solar MAE ${data.mlModel.solarMaeKw}kW`
+      : 'ML: Not trained yet';
   }
 
   renderCharts(data);
@@ -670,6 +682,37 @@ document.getElementById('autoControlQuick').addEventListener('change', (e) => {
   savePolicyUpdate((cfg) => {
     cfg.policy.autoControlEnabled = e.target.checked;
   });
+});
+
+document.getElementById('predictionModeSelect').addEventListener('change', (e) => {
+  savePolicyUpdate((cfg) => {
+    cfg.policy.predictionMode = e.target.value;
+  });
+});
+
+document.getElementById('btnBackfill').addEventListener('click', async () => {
+  const msg = document.getElementById('mlStatusMsg');
+  msg.textContent = 'Backfilling 30 days from FranklinWH + Open-Meteo...';
+  const res = await fetch('/api/ml/backfill', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ days: 30 })
+  });
+  const data = await res.json();
+  msg.textContent = data.ok ? `Backfilled +${data.addedSamples} samples (total ${data.totalSamples}).` : `Error: ${data.error}`;
+});
+
+document.getElementById('btnTrainModel').addEventListener('click', async () => {
+  const msg = document.getElementById('mlStatusMsg');
+  msg.textContent = 'Training ML model...';
+  const res = await fetch('/api/ml/train', { method: 'POST' });
+  const data = await res.json();
+  if (data.ok) {
+    msg.textContent = `Trained on ${data.model.sampleCount} samples! Load MAE ${data.model.loadMaeKw}kW, Solar MAE ${data.model.solarMaeKw}kW.`;
+    await refresh();
+  } else {
+    msg.textContent = `Error: ${data.error}`;
+  }
 });
 
 document.getElementById('configForm').addEventListener('submit', async (e) => {
