@@ -284,12 +284,44 @@ function renderStatus(data) {
     document.getElementById('powerSolar').textContent = `${battery.solarPowerKw} kW`;
     document.getElementById('powerLoad').textContent = `${battery.homeLoadKw} kW`;
     const batEl = document.getElementById('powerBattery');
+    const bp = Number(battery.batteryPowerKw);
+    const sp = Number(battery.solarPowerKw);
+    const gp = Number(battery.gridPowerKw);
     if (batEl) {
-      const bp = Number(battery.batteryPowerKw);
       const tag = Number.isFinite(bp) ? (bp < -0.05 ? ' (Chg)' : bp > 0.05 ? ' (Dis)' : '') : '';
       batEl.textContent = `${battery.batteryPowerKw} kW${tag}`;
     }
     document.getElementById('powerGrid').textContent = `${battery.gridPowerKw} kW`;
+
+    const flowDot = document.getElementById('powerFlowDot');
+    const flowText = document.getElementById('powerFlowText');
+    if (flowDot && flowText) {
+      if (!battery.connected) {
+        flowDot.className = 'flow-dot';
+        flowText.textContent = 'Disconnected';
+      } else if (Number.isFinite(bp) && bp < -0.05 && Number.isFinite(gp) && gp > 0.1) {
+        flowDot.className = 'flow-dot buying';
+        flowText.textContent = `Buying from Grid & Charging (${Math.abs(bp).toFixed(2)} kW)`;
+      } else if (Number.isFinite(bp) && bp < -0.05) {
+        flowDot.className = 'flow-dot charging';
+        flowText.textContent = `Charging from Solar (${Math.abs(bp).toFixed(2)} kW)`;
+      } else if (Number.isFinite(bp) && bp > 0.05) {
+        flowDot.className = 'flow-dot discharging';
+        flowText.textContent = `Discharging to Home (${bp.toFixed(2)} kW)`;
+      } else if (Number.isFinite(gp) && gp > 0.05) {
+        flowDot.className = 'flow-dot buying';
+        flowText.textContent = `Powering Home from Grid (${gp.toFixed(2)} kW)`;
+      } else if (Number.isFinite(gp) && gp < -0.05) {
+        flowDot.className = 'flow-dot solar';
+        flowText.textContent = `Exporting Solar to Grid (${Math.abs(gp).toFixed(2)} kW)`;
+      } else if (Number.isFinite(sp) && sp > 0.05) {
+        flowDot.className = 'flow-dot solar';
+        flowText.textContent = `Solar Powering Home (${sp.toFixed(2)} kW)`;
+      } else {
+        flowDot.className = 'flow-dot';
+        flowText.textContent = 'Standby / Idle';
+      }
+    }
   }
 
   if (forecast) {
@@ -473,23 +505,10 @@ async function refresh() {
   }
 }
 
-async function triggerAction(action) {
-  await fetch('/api/action', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action })
-  });
-  await refresh();
-}
-
 document.getElementById('btnEvaluate').addEventListener('click', async () => {
   await fetch('/api/evaluate', { method: 'POST' });
   await refresh();
 });
-
-document.getElementById('btnForceCharge').addEventListener('click', () => triggerAction('FORCE_CHARGE'));
-document.getElementById('btnSelf').addEventListener('click', () => triggerAction('SELF_CONSUMPTION'));
-document.getElementById('btnTou').addEventListener('click', () => triggerAction('TOU'));
 
 document.getElementById('sunsetTargetQuick').addEventListener('change', (e) => {
   savePolicyUpdate((cfg) => {
