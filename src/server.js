@@ -11,6 +11,7 @@ import { evaluateChargingPlan, buildForecastedChargingCurve } from './planner.js
 import { recordTrainingSample, getDatasetStats } from './collector.js';
 import { backfillTrainingData } from './backfill.js';
 import { trainModels, loadTrainedModel } from './trainer.js';
+import { loadRules } from './rules.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, '..', 'public');
@@ -84,11 +85,13 @@ export async function runEvaluationCycle(trigger = 'scheduler') {
       state.mlModel = await loadTrainedModel().catch(() => null);
     }
 
+    const rules = await loadRules();
     const plan = evaluateChargingPlan({
       battery,
       forecast,
       schedule,
       config,
+      rules,
       mlModel: state.mlModel,
       plannerOwnsCharge: state.plannerOwnsCharge,
       plannerOwnsHold: state.plannerOwnsHold,
@@ -231,6 +234,105 @@ async function handleRequest(req, res) {
         prevHistory,
         forecastCurve: isToday ? state.forecastCurve : []
       });
+    }
+
+    if (req.method === 'POST' && pathname === '/api/simulate') {
+      const body = await readJsonBody(req);
+      const [hh, mm] = String(body.time || '11:30').split(':').map(Number);
+      const simNow = new Date();
+      simNow.setHours(Number.isFinite(hh) ? hh : 11, Number.isFinite(mm) ? mm : 30, 0, 0);
+
+      const weatherPresets = {
+        sunny: { factor: 1.0, cloudPct: 5, condition: 'Clear Sky', icon: 'sun', tempF: 72 },
+        partly: { factor: 0.6, cloudPct: 40, condition: 'Partly Cloudy', icon: 'partly', tempF: 64 },
+        cloudy: { factor: 0.28, cloudPct: 85, condition: 'Overcast', icon: 'cloud', tempF: 58 },
+        rainy: { factor: 0.12, cloudPct: 98, condition: 'Rain', icon: 'rain', tempF: 54 }
+      };
+      const preset = weatherPresets[body.weatherType] || weatherPresets.sunny;
+      const kwp = Number(state.config.solar?.kwp ?? 7.5);
+      const eff = Number(state.config.solar?.systemEfficiency ?? 0.82);
+
+      const hourlySolarKw = Array.from({ length: 24 }, (_, h) => {
+        if (h < 7 || h > 16) return 0;
+        const curve = Math.sin(((h - 6.5) / 10.5) * Math.PI);
+        return Number(Math.max(0, curve * kwp * eff * preset.factor).toFixed(2));
+      });
+      const currentHour = simNow.getHours();
+      const remainingToSunsetKwh = Number(
+        hourlySolarKw.slice(currentHour).reduce((a, b) => a + b, 0).toFixed(2)
+      );
+      const afterTwoPmToSunsetKwh = Number(
+        hourlySolarKw.slice(14).reduce((a, b) => a + b, 0).toFixed(2)
+      );
+
+      const evOn = Boolean(body.evPluggedIn);
+      const simBattery = {
+        source: 'simulation',
+        connected: true,
+        soc: Number(body.soc ?? 25),
+        workMode: Number(body.workMode ?? WORK_MODES.SELF_CONSUMPTION),
+        workModeLabel: WORK_MODE_LABELS[Number(body.workMode ?? 2)] || 'Self-Consumption',
+        selfConsumptionReserveSoc: Number(body.reserveSoc ?? 5),
+        solarPowerKw: hourlySolarKw[currentHour] || 0,
+        homeLoadKw: evOn ? 7.5 : 0.6,
+        batteryPowerKw: evOn ? 0.5 : (hourlySolarKw[currentHour] > 0.6 ? -2.0 : 0.6),
+        gridPowerKw: evOn ? 7.0 : 0
+      };
+
+      const simForecast = {
+        provider: 'simulator',
+        ok: true,
+        todayKwh: Number(hourlySolarKw.reduce((a, b) => a + b, 0).toFixed(2)),
+        remainingToSunsetKwh,
+        afterTwoPmToSunsetKwh,
+        hourlySolarKw,
+        sunriseTime: body.sunriseTime || '06:45',
+        sunsetTime: body.sunsetTime || '17:00',
+        todayCloudCoverPct: preset.cloudPct,
+        weather: {
+          tempF: preset.tempF,
+          cloudPct: preset.cloudPct,
+          condition: preset.condition,
+          icon: preset.icon,
+          isDay: currentHour >= 7 && currentHour <= 17
+        }
+      };
+
+      const simSchedule = state.schedule || (await client.getTouSchedule(state.config, simNow).catch(() => null));
+      const rules = await loadRules();
+      const simPlan = evaluateChargingPlan({
+        battery: simBattery,
+        forecast: simForecast,
+        schedule: simSchedule,
+        config: state.config,
+        rules,
+        mlModel: state.mlModel,
+        now: simNow
+      });
+      const simCurve = buildForecastedChargingCurve({
+        battery: simBattery,
+        forecast: simForecast,
+        schedule: simSchedule,
+        plan: simPlan,
+        config: state.config,
+        mlModel: state.mlModel,
+        now: simNow
+      });
+      simPlan.tentativeBuyKwh = Number(simCurve.reduce((s, p) => s + Number(p.suggestedGridKw || 0), 0).toFixed(2));
+      simPlan.tentativeBuyCost = Number(
+        simCurve.reduce((s, p) => s + Number(p.suggestedGridKw || 0) * Number(p.buyRate ?? 0.121), 0).toFixed(2)
+      );
+
+      return sendJson(res, 200, {
+        ok: true,
+        battery: simBattery,
+        forecast: simForecast,
+        plan: simPlan
+      });
+    }
+
+    if (req.method === 'GET' && pathname === '/api/rules') {
+      return sendJson(res, 200, await loadRules());
     }
 
     if (req.method === 'GET' && pathname === '/api/dataset') {

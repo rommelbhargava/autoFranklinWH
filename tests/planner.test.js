@@ -132,7 +132,7 @@ describe('SDG&E TOU-5 slider-based windowRules planner', () => {
       battery: { soc: 50, workMode: WORK_MODES.SELF_CONSUMPTION, selfConsumptionReserveSoc: 44 },
       forecast: { ok: true, remainingToSunsetKwh: 5, sunsetTime: '17:00' },
       config: holdConfig,
-      plannerOwnsHold: true,
+      plannerOwnsHold: false,
       now: new Date(2026, 11, 21, 14, 15)
     });
     assert.equal(afterSuperOffPeakPlan.action, 'RETURN_TO_NORMAL');
@@ -165,5 +165,69 @@ describe('SDG&E TOU-5 slider-based windowRules planner', () => {
     });
     assert.equal(plan.willReachSunsetTargetBySolar, false);
     assert.equal(plan.action, 'CHARGE_FROM_GRID');
+  });
+
+  it('does not let EV load before 2pm cancel out afternoon solar after 2pm', () => {
+    const autoConfig = {
+      policy: {
+        ...baseConfig.policy,
+        sunsetTargetSoc: 90,
+        windowRules: {
+          ...baseConfig.policy.windowRules,
+          '10:00-14:00': { mode: 'auto', targetSoc: 0 }
+        }
+      }
+    };
+    const hourlySolar = Array(24).fill(0);
+    hourlySolar[12] = 2.5;
+    hourlySolar[13] = 2.5;
+    hourlySolar[14] = 2.5;
+    hourlySolar[15] = 2.0;
+    hourlySolar[16] = 1.0; // 5.5 kWh after 2pm - 2.4 kWh load = 3.1 kWh net (~22.8% gain)
+    const plan = evaluateChargingPlan({
+      battery: { soc: 70, homeLoadKw: 8.0, workMode: WORK_MODES.SELF_CONSUMPTION, selfConsumptionReserveSoc: 5 },
+      forecast: {
+        ok: true,
+        remainingToSunsetKwh: 10.5,
+        afterTwoPmToSunsetKwh: 5.5,
+        hourlySolarKw: hourlySolar,
+        sunsetTime: '17:00'
+      },
+      config: autoConfig,
+      now: new Date(2026, 11, 21, 12, 0)
+    });
+    // 70% + ~22.8% = 92.8% >= 90% sunset goal => should NOT buy grid power and cause export!
+    assert.equal(plan.willReachSunsetTargetBySolar, true);
+    assert.equal(plan.action, 'HOLD');
+  });
+
+  it('auto-detects EV charging (>=3 kW) in Super Off-Peak and triggers EV drain alert on excess solar', () => {
+    const evPlan = evaluateChargingPlan({
+      battery: { soc: 35, homeLoadKw: 7.2, batteryPowerKw: 0.5, workMode: WORK_MODES.SELF_CONSUMPTION, selfConsumptionReserveSoc: 5 },
+      forecast: { ok: true, remainingToSunsetKwh: 10, hourlySolarKw: Array(24).fill(1.5), sunsetTime: '17:00', sunriseTime: '06:45' },
+      config: baseConfig,
+      now: new Date(2026, 11, 21, 11, 0)
+    });
+    assert.equal(evPlan.evDetected, true);
+    assert.equal(evPlan.action, 'HOLD_BATTERY_GRID_LOAD');
+
+    const excessPlan = evaluateChargingPlan({
+      battery: { soc: 85, homeLoadKw: 0.5, solarPowerKw: 4.5, workMode: WORK_MODES.SELF_CONSUMPTION, selfConsumptionReserveSoc: 5 },
+      forecast: { ok: true, remainingToSunsetKwh: 12.0, hourlySolarKw: Array(24).fill(3.0), sunsetTime: '17:00', sunriseTime: '06:45' },
+      config: { policy: { ...baseConfig.policy, sunsetTargetSoc: 90 } },
+      now: new Date(2026, 11, 21, 14, 15)
+    });
+    assert.ok(excessPlan.excessAboveTargetKwh >= 1.0);
+    assert.ok(excessPlan.evDrainAlert);
+  });
+
+  it('uses min(06:00, Sunrise) for Morning Work JIT deadline in Summer', () => {
+    const summerMorningPlan = evaluateChargingPlan({
+      battery: { soc: 5, workMode: WORK_MODES.SELF_CONSUMPTION, selfConsumptionReserveSoc: 5 },
+      forecast: { ok: true, remainingToSunsetKwh: 20, sunriseTime: '05:40', sunsetTime: '19:45' },
+      config: baseConfig,
+      now: new Date(2026, 5, 21, 5, 10) // 05:10 AM, 30 min before 05:40 sunrise
+    });
+    assert.equal(summerMorningPlan.action, 'CHARGE_FROM_GRID');
   });
 });
