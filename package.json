@@ -1,0 +1,14 @@
+{
+  "name": "franklinwh-cloudy-charger",
+  "version": "1.0.0",
+  "description": "Local-network Home Assistant companion server for FranklinWH cloudy-day solar and utility battery charging",
+  "type": "module",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test tests/*.test.js"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

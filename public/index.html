@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FranklinWH SDG&amp;E TOU-5 Manager</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <h1>FranklinWH SDG&amp;E TOU-5 Manager</h1>
+      <p class="subtitle">Morning Work (20%) &bull; Midday Super Off-Peak Top-Up (10 AM–2 PM) &bull; Sunset Goal (80%)</p>
+    </div>
+    <div class="topbar-actions">
+      <span id="modeBadge" class="badge badge-demo">Loading...</span>
+      <button id="btnEvaluate" class="btn btn-primary">Evaluate Now</button>
+      <button id="btnLogs" class="btn btn-secondary">Logs</button>
+      <button id="btnSettings" class="btn btn-secondary">Settings</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="grid-cards">
+      <article class="card battery-card">
+        <div class="battery-hero">
+          <div>
+            <h2>Battery &amp; Power</h2>
+            <div class="big-stat" id="batterySoc" style="margin-bottom:0.15rem;">--%</div>
+          </div>
+          <span id="batteryMode" class="battery-mode-pill">--</span>
+        </div>
+
+        <div class="battery-meter-track">
+          <div id="batteryMeterFill" class="battery-meter-fill" style="width:0%;"></div>
+        </div>
+
+        <div class="power-tiles">
+          <div class="power-tile">
+            <span class="power-tile-label"><i style="background:#ff9f0a;"></i>Solar</span>
+            <strong id="powerSolar">-- kW</strong>
+          </div>
+          <div class="power-tile">
+            <span class="power-tile-label"><i style="background:#0a84ff;"></i>Home Load</span>
+            <strong id="powerLoad">-- kW</strong>
+          </div>
+          <div class="power-tile">
+            <span class="power-tile-label"><i style="background:#30d158;"></i>Battery</span>
+            <strong id="powerBattery">-- kW</strong>
+          </div>
+          <div class="power-tile">
+            <span class="power-tile-label"><i style="background:#ff453a;"></i>Grid</span>
+            <strong id="powerGrid">-- kW</strong>
+          </div>
+        </div>
+
+        <div class="btn-group">
+          <button id="btnForceCharge" class="btn btn-warn">Force Grid Charge</button>
+          <button id="btnSelf" class="btn btn-secondary">Self-Consumption</button>
+          <button id="btnTou" class="btn btn-secondary">TOU-5</button>
+        </div>
+      </article>
+
+      <article class="card weather-card" id="weatherCard">
+        <div class="weather-hero">
+          <div>
+            <h2>Weather &amp; Solar</h2>
+            <div class="weather-temp-row">
+              <span class="big-stat" id="weatherTemp" style="margin:0;">--°</span>
+              <span id="weatherCondition" class="weather-cond">--</span>
+            </div>
+            <div class="weather-hi-lo" id="weatherHiLo">H:--° · L:--°</div>
+          </div>
+          <div id="weatherHeroIcon" class="weather-hero-icon"></div>
+        </div>
+
+        <div id="weatherHourlyStrip" class="weather-strip"></div>
+
+        <div class="meta-row"><span>Sunset Proj / Goal:</span><strong><span id="projectedSunsetSoc">--%</span> / <span id="sunsetGoal">--%</span></strong></div>
+        <div class="meta-row"><span>Remaining Solar:</span><strong id="remainingSolar">-- kWh</strong></div>
+        <div class="meta-row"><span>Today Total / Sunset:</span><strong id="todaySunset">--</strong></div>
+        <div class="meta-row"><span>Cloud Cover:</span><strong id="cloudCover">--%</strong></div>
+      </article>
+
+      <article class="card planner-card">
+        <div class="planner-header">
+          <div>
+            <h2>Charging Planner &amp; SDG&amp;E TOU-5</h2>
+            <div class="big-stat" id="planAction" style="margin-bottom:0.2rem;">--</div>
+          </div>
+          <div class="planner-quick-controls">
+            <label class="inline-field">Sunset Goal (%)
+              <input type="number" min="5" max="100" id="sunsetTargetQuick" style="width:68px;" />
+            </label>
+            <label class="checkbox-label">
+              <input type="checkbox" id="autoControlQuick" /> Live Auto-Control
+            </label>
+          </div>
+        </div>
+
+        <div class="meta-row"><span>Plan:</span><strong id="touPlanName">--</strong></div>
+        <div class="meta-row"><span>Active Period:</span><strong id="touActivePeriod">--</strong></div>
+        <div class="meta-row"><span>Current Buy / Sell:</span><strong id="touCurrentRates">--</strong></div>
+        <div class="meta-row"><span>Active Target SoC:</span><strong id="planTargetSoc">--%</strong></div>
+
+        <div class="tou-bar-wrap">
+          <div id="touTimelineBar" class="tou-timeline-bar"></div>
+          <div id="touNowPin" class="tou-now-pin" title="Current Time"></div>
+        </div>
+        <div class="tou-ticks">
+          <span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span>
+        </div>
+        <p class="subtitle" style="margin-bottom:0.45rem;">Click any TOU-5 row below to toggle grid-buy &amp; set its target SoC:</p>
+        <div id="touScheduleBars" class="tou-bars"></div>
+      </article>
+    </section>
+
+    <section class="card">
+      <h2>Planner Reasoning</h2>
+      <ul id="planReasons" class="reasons-list"></ul>
+    </section>
+
+    <section class="card">
+      <div class="chart-header">
+        <div>
+          <h2 style="margin-bottom:0.2rem;">Energy &amp; Battery History (5-Min Resolution)</h2>
+          <span class="subtitle">Compare selected day, previous day, solar, grid buy, and forecasted SoC</span>
+        </div>
+        <div class="date-nav">
+          <button type="button" id="btnPrevDay" class="btn btn-secondary" title="Previous Day">&larr;</button>
+          <span id="chartDateLabel" class="date-label">--</span>
+          <button type="button" id="btnNextDay" class="btn btn-secondary" title="Next Day">&rarr;</button>
+        </div>
+      </div>
+      <div id="chartToggles" class="chart-toggles"></div>
+      <canvas id="unifiedChart" height="290"></canvas>
+    </section>
+
+  </main>
+
+  <div id="logsModal" class="modal-backdrop" hidden>
+    <div class="modal-sheet card" role="dialog" aria-modal="true" aria-labelledby="logsTitle">
+      <div class="modal-header">
+        <h2 id="logsTitle" style="margin:0;">Activity Log</h2>
+        <button type="button" id="btnCloseLogs" class="btn btn-secondary">Close</button>
+      </div>
+      <ul id="activityLog" class="log-list" style="max-height:60vh;"></ul>
+    </div>
+  </div>
+
+  <div id="settingsModal" class="modal-backdrop" hidden>
+    <div class="modal-sheet card" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+      <div class="modal-header">
+        <h2 id="settingsTitle" style="margin:0;">Settings</h2>
+        <button type="button" id="btnCloseSettings" class="btn btn-secondary">Close</button>
+      </div>
+      <form id="configForm" class="settings-grid">
+        <fieldset>
+          <legend>System &amp; Solar Forecast</legend>
+          <label>Battery Capacity (kWh)
+            <input type="number" step="0.1" name="policy.batteryCapacityKwh" />
+          </label>
+          <label>Max Charge Rate (kW)
+            <input type="number" step="0.1" name="policy.maxChargeRateKw" />
+          </label>
+          <label>Avg Daytime Home Load (kW)
+            <input type="number" step="0.1" name="policy.avgDaytimeLoadKw" />
+          </label>
+          <label>Solar Array Size (kWp)
+            <input type="number" step="0.1" name="solar.kwp" />
+          </label>
+          <label>Latitude
+            <input type="number" step="0.0001" name="solar.latitude" />
+          </label>
+          <label>Longitude
+            <input type="number" step="0.0001" name="solar.longitude" />
+          </label>
+          <label>Check Interval (minutes)
+            <input type="number" min="1" max="60" name="policy.checkIntervalMinutes" />
+          </label>
+        </fieldset>
+
+        <fieldset>
+          <legend>FranklinWH Account</legend>
+          <label>Connection Mode
+            <select name="franklinwh.mode">
+              <option value="demo">Demo / Simulator</option>
+              <option value="cloud">FranklinWH Cloud API</option>
+            </select>
+          </label>
+          <label>FranklinWH Email
+            <input type="email" name="franklinwh.email" />
+          </label>
+          <label>FranklinWH Password
+            <input type="password" name="franklinwh.password" />
+          </label>
+          <label>Gateway ID (aGate Serial)
+            <input type="text" name="franklinwh.gatewayId" />
+          </label>
+        </fieldset>
+
+        <div class="form-footer">
+          <button type="submit" class="btn btn-primary">Save Settings &amp; Re-Evaluate</button>
+          <span id="saveMessage" class="save-msg"></span>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

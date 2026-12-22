@@ -1,0 +1,293 @@
+import http from 'node:http';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import os from 'node:os';
+import { fileURLToPath } from 'node:url';
+
+import { loadConfig, saveConfig, sanitizeConfigForClient } from './config.js';
+import { FranklinWHClient, WORK_MODES, WORK_MODE_LABELS } from './franklinwh.js';
+import { getSolarForecast } from './forecast.js';
+import { evaluateChargingPlan, buildForecastedChargingCurve } from './planner.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const PUBLIC_DIR = path.resolve(__dirname, '..', 'public');
+
+const MIME_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8'
+};
+
+const client = new FranklinWHClient();
+
+const state = {
+  config: null,
+  battery: null,
+  schedule: null,
+  forecast: null,
+  plan: null,
+  todayHistory: null,
+  yesterdayHistory: null,
+  forecastCurve: null,
+  plannerOwnsCharge: false,
+  logs: [],
+  schedulerTimer: null
+};
+
+function addLog(level, message) {
+  const entry = { ts: new Date().toISOString(), level, message };
+  state.logs.unshift(entry);
+  if (state.logs.length > 50) state.logs.length = 50;
+  console.log(`[${entry.ts}] [${level.toUpperCase()}] ${message}`);
+}
+
+function toIsoDate(date) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export async function runEvaluationCycle(trigger = 'scheduler') {
+  const config = state.config;
+  try {
+    const now = new Date();
+    const todayStr = toIsoDate(now);
+    const yesterdayDate = new Date(now);
+    yesterdayDate.setDate(yesterdayDate.getDate() - 1);
+    const yesterdayStr = toIsoDate(yesterdayDate);
+
+    const [battery, schedule, forecast, todayHistory, yesterdayHistory] = await Promise.all([
+      client.getStatus(config),
+      client.getTouSchedule(config).catch(() => null),
+      getSolarForecast(config, now),
+      client.getPowerHistory(config, todayStr).catch(() => null),
+      state.yesterdayHistory?.day === yesterdayStr
+        ? Promise.resolve(state.yesterdayHistory)
+        : client.getPowerHistory(config, yesterdayStr).catch(() => null)
+    ]);
+
+    if (battery.workMode !== WORK_MODES.EMERGENCY_BACKUP) {
+      state.plannerOwnsCharge = false;
+    }
+
+    const plan = evaluateChargingPlan({
+      battery,
+      forecast,
+      schedule,
+      config,
+      plannerOwnsCharge: state.plannerOwnsCharge,
+      now
+    });
+    state.battery = battery;
+    state.schedule = schedule;
+    state.forecast = forecast;
+    state.plan = plan;
+    state.todayHistory = todayHistory;
+    state.yesterdayHistory = yesterdayHistory;
+    state.forecastCurve = buildForecastedChargingCurve({ battery, forecast, schedule, plan, config, now });
+
+    if (plan.modeChangeNeeded) {
+      const modeTargetSoc =
+        plan.recommendedWorkMode === WORK_MODES.SELF_CONSUMPTION ? 5 : plan.activeTargetSoc;
+      if (config.policy.autoControlEnabled) {
+        const res = await client.setOperatingMode(config, plan.recommendedWorkMode, modeTargetSoc);
+        state.plannerOwnsCharge = plan.recommendedWorkMode === WORK_MODES.EMERGENCY_BACKUP;
+        addLog('action', `[${trigger}] Switched FranklinWH to ${res.workModeLabel} (reserve/target ${modeTargetSoc}%).`);
+        state.battery = await client.getStatus(config);
+      } else {
+        const targetLabel = WORK_MODE_LABELS[plan.recommendedWorkMode] || plan.recommendedWorkMode;
+        addLog('info', `[${trigger}] Dry-run: would switch to ${targetLabel} (${plan.action}, target ${modeTargetSoc}%).`);
+      }
+    } else {
+      addLog('info', `[${trigger}] ${plan.phase}: ${plan.action} (SoC ${battery.soc}%, sunset proj ${plan.projectedSunsetSoc}%).`);
+    }
+  } catch (err) {
+    state.battery = {
+      source: config.franklinwh.mode,
+      connected: false,
+      error: err.message,
+      soc: null,
+      workModeLabel: 'Connection Error',
+      solarPowerKw: '--',
+      homeLoadKw: '--',
+      gridPowerKw: '--',
+      lastUpdated: new Date().toISOString()
+    };
+    addLog('error', `[${trigger}] Evaluation failed: ${err.message}`);
+  }
+}
+
+function resetScheduler() {
+  if (state.schedulerTimer) clearInterval(state.schedulerTimer);
+  const minutes = Math.max(1, Number(state.config?.policy?.checkIntervalMinutes || 10));
+  state.schedulerTimer = setInterval(() => runEvaluationCycle('scheduler'), minutes * 60 * 1000);
+}
+
+function restoreMaskedSecrets(incoming, existing) {
+  const next = structuredClone(incoming);
+  if (next.franklinwh?.password === '********') {
+    next.franklinwh.password = existing.franklinwh.password;
+  }
+  return next;
+}
+
+async function readJsonBody(req) {
+  const chunks = [];
+  for await (const chunk of req) chunks.push(chunk);
+  const text = Buffer.concat(chunks).toString('utf8');
+  return text ? JSON.parse(text) : {};
+}
+
+function sendJson(res, statusCode, payload) {
+  res.writeHead(statusCode, { 'Content-Type': 'application/json; charset=utf-8' });
+  res.end(JSON.stringify(payload));
+}
+
+async function serveStatic(req, res, pathname) {
+  const safePath = pathname === '/' ? '/index.html' : pathname;
+  const resolved = path.resolve(PUBLIC_DIR, `.${safePath}`);
+  if (!resolved.startsWith(PUBLIC_DIR)) {
+    res.writeHead(403);
+    res.end('Forbidden');
+    return;
+  }
+  try {
+    const content = await fs.readFile(resolved);
+    const ext = path.extname(resolved);
+    res.writeHead(200, { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream' });
+    res.end(content);
+  } catch {
+    res.writeHead(404);
+    res.end('Not Found');
+  }
+}
+
+async function handleRequest(req, res) {
+  const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+  const pathname = url.pathname;
+
+  try {
+    if (req.method === 'GET' && pathname === '/api/history') {
+      const dayParam = url.searchParams.get('day') || toIsoDate(new Date());
+      const baseDate = new Date(`${dayParam}T12:00:00`);
+      if (Number.isNaN(baseDate.getTime())) {
+        return sendJson(res, 400, { ok: false, error: 'Invalid day parameter (expected YYYY-MM-DD)' });
+      }
+      const prevDate = new Date(baseDate);
+      prevDate.setDate(prevDate.getDate() - 1);
+      const prevDay = toIsoDate(prevDate);
+
+      const [dayHistory, prevHistory] = await Promise.all([
+        client.getPowerHistory(state.config, dayParam),
+        client.getPowerHistory(state.config, prevDay)
+      ]);
+      const isToday = dayParam === toIsoDate(new Date());
+      return sendJson(res, 200, {
+        ok: true,
+        day: dayParam,
+        prevDay,
+        dayHistory,
+        prevHistory,
+        forecastCurve: isToday ? state.forecastCurve : []
+      });
+    }
+
+    if (req.method === 'GET' && pathname === '/api/status') {
+      return sendJson(res, 200, {
+        battery: state.battery,
+        schedule: state.schedule,
+        forecast: state.forecast,
+        plan: state.plan,
+        todayHistory: state.todayHistory,
+        yesterdayHistory: state.yesterdayHistory,
+        forecastCurve: state.forecastCurve,
+        config: sanitizeConfigForClient(state.config),
+        logs: state.logs
+      });
+    }
+
+    if (req.method === 'POST' && pathname === '/api/config') {
+      const body = await readJsonBody(req);
+      state.config = await saveConfig(restoreMaskedSecrets(body, state.config));
+      resetScheduler();
+      addLog('info', 'Settings saved.');
+      await runEvaluationCycle('config-update');
+      return sendJson(res, 200, { ok: true, config: sanitizeConfigForClient(state.config) });
+    }
+
+    if (req.method === 'POST' && pathname === '/api/evaluate') {
+      await runEvaluationCycle('manual');
+      return sendJson(res, 200, { ok: true });
+    }
+
+    if (req.method === 'POST' && pathname === '/api/action') {
+      const body = await readJsonBody(req);
+      let mode = WORK_MODES.SELF_CONSUMPTION;
+      let targetSoc = 5;
+
+      if (body.action === 'FORCE_CHARGE') {
+        mode = WORK_MODES.EMERGENCY_BACKUP;
+        targetSoc = 100;
+      } else if (body.action === 'TOU') {
+        mode = WORK_MODES.TOU;
+        targetSoc = 5;
+      } else if (body.action === 'SELF_CONSUMPTION') {
+        mode = WORK_MODES.SELF_CONSUMPTION;
+        targetSoc = 5;
+      } else {
+        return sendJson(res, 400, { ok: false, error: `Unknown action: ${body.action}` });
+      }
+
+      state.plannerOwnsCharge = false;
+      const result = await client.setOperatingMode(state.config, mode, targetSoc);
+      addLog('action', `Manual switch: ${result.workModeLabel} (target ${result.targetSoc}%).`);
+      await runEvaluationCycle('manual-override');
+      return sendJson(res, 200, { ok: true, result });
+    }
+
+    if (req.method === 'GET') {
+      return await serveStatic(req, res, pathname);
+    }
+
+    res.writeHead(405);
+    res.end('Method Not Allowed');
+  } catch (err) {
+    addLog('error', `HTTP ${req.method} ${pathname}: ${err.message}`);
+    sendJson(res, 500, { ok: false, error: err.message });
+  }
+}
+
+function getLanUrls(port) {
+  const urls = [`http://localhost:${port}`];
+  for (const entries of Object.values(os.networkInterfaces())) {
+    for (const info of entries || []) {
+      if (info.family === 'IPv4' && !info.internal) {
+        urls.push(`http://${info.address}:${port}`);
+      }
+    }
+  }
+  return urls;
+}
+
+async function main() {
+  state.config = await loadConfig();
+  await runEvaluationCycle('startup');
+  resetScheduler();
+
+  const host = process.env.HOST || state.config.server.host;
+  const port = Number(process.env.PORT || state.config.server.port);
+  http.createServer(handleRequest).listen(port, host, () => {
+    console.log('\nFranklinWH SDG&E TOU-5 Charger is running!');
+    for (const u of getLanUrls(port)) {
+      console.log(`  -> ${u}`);
+    }
+    console.log('');
+  });
+}
+
+main().catch((err) => {
+  console.error('Fatal startup error:', err);
+  process.exit(1);
+});
